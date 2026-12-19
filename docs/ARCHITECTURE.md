@@ -1,0 +1,30 @@
+# System boundary and measurement
+
+## Today
+
+`tools/dev_ha.py` streams one script to a digest-pinned container over stdin. Core starts with an empty temporary configuration and only synthetic camera input. The frame exists in memory. A scripted executor job checks a white marker and emits a fixed observation through the dev bus. The test event is internal and disposable. It is not a public automation contract.
+
+## Next vertical slice
+
+1. **Integration** under `custom_components/camera_intelligence`. Use a UI config flow to select an HA camera and an optional motion trigger. HA obtains the image using its camera API and keeps all HA and camera credentials. Do no blocking work on the HA event loop.
+2. **Transport** with authenticated pairing and encryption, explicit peer verification and revocation. Start with a scripted worker in an isolated test network with no route to the household LAN or internet. The current no-network smoke test stays independent. Any Pi lab must be isolated and use dev HA with generated frames only.
+3. **Worker** accepts an ephemeral request ID, deadline and bounded JPEG. Validate payload size and decoded dimensions before costly work. Return only the ID, allowlisted label, score, normalized box and stage durations. Reject malformed fields, non-finite values, stale responses and mismatched IDs. No source URL, filesystem path, camera credentials or durable frame storage.
+4. **Policy** in HA turns observations into visits. Use a configurable zone, confirmation window and absence grace period. Deduplicate before notification and apply cooldown per visit. Expose separate availability. A failed inference or timeout must never imply absence.
+5. **Lifecycle**. Bound work to one request in flight and one replaceable latest frame per camera. Drop superseded work, expire late replies, cap retries with backoff and cancel tasks, listeners and timers on unload. Test reconnect, worker restart and duplicate deliveries.
+
+The first integration PR should prove the scripted round trip, cancellation and failure behavior before introducing ML dependencies. Keep decision logic independently testable with a fake clock.
+
+## Timing protocol
+
+Use a monotonic HA clock for both endpoints. Correlate one ephemeral request with its result. Measure worker durations on its own monotonic clock. Never subtract timestamps across machines.
+
+| Quantity | Start | Stop |
+| --- | --- | --- |
+| Retrieval to event, primary benchmark | Immediately before requesting the HA snapshot | Matching HA bus listener receives the event |
+| Retrieval | Same start | JPEG available in HA |
+| Worker service | Worker accepts request | Response ready after decode, preprocess, inference and postprocess |
+| Arrival to event | Scripted scene transition in dev HA | First confirmed HA visit event |
+
+Report frame age if known. Do not assume a camera returns a fresh frame. Separate retrieval, queue wait, worker stages and HA event handling. Label any unattributed residual as such. Include cold start separately, then warm p50, p95, sample count, input size, cadence, drop rate, errors, timeouts, CPU, peak memory and throttling. Report misses even when no latency sample exists. Compare the same generated sequence and settings on each platform. Store only reviewed aggregate results, never raw traces or device identifiers.
+
+For visit recall, divide distinct expected visits with a matching alert by all expected visits. Count spurious and repeated alerts separately over known simulated camera-days. Test motion misses, lighting changes, occlusion, overlapping targets, inactivity and outages. Keep simulated time distinct from wall time.

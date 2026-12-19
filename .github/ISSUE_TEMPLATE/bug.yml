@@ -1,0 +1,25 @@
+name: Synthetic reproduction
+description: Report a defect reproduced with generated inputs in dev HA.
+body:
+  - type: markdown
+    attributes:
+      value: Read SECURITY.md first. No real data, logs, addresses, screenshots, attachments or security reports.
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal generated scenario and steps
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and observed behavior in your own words
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Privacy review
+      options:
+        - label: I used only synthetic inputs and dev HA and removed all private details.
+          required: true
