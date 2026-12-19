@@ -9,18 +9,23 @@ import subprocess
 import sys
 import time
 
-from dev import worker
+from dev import scene_wire, worker
 from tools import dev_ha, pi_bench
 
 COMPONENT = pi_bench.DEV.parent / "custom_components" / "camera_intelligence"
 
 
-def core_command(socket, scripted, disconnect, seconds):
+def core_command(socket, scripted, disconnect, seconds, *, scenes=False):
     source = "import pathlib, sys\nsys.path[:0] = ['/tmp','/config']\n"
     files = {
         "/tmp/" + name: pi_bench.DEV / name
         for name in ("smoke.py", "worker.py", "benchmark.py")
     }
+    if scenes:
+        if scripted or disconnect or seconds:
+            raise ValueError("Use a real worker and the fixed evaluation schedule")
+        for name in ("scenes.py", "metrics.py", "scene_wire.py"):
+            files["/tmp/" + name] = pi_bench.DEV / name
     for path in [
         *COMPONENT.glob("*.py"),
         COMPONENT / "manifest.json",
@@ -35,14 +40,18 @@ def core_command(socket, scripted, disconnect, seconds):
     return [
         *dev_ha.command(socket)[:-1],
         "-c",
-        source + (pi_bench.DEV / "integration.py").read_text(),
+        source
+        + (
+            pi_bench.DEV / ("scene_eval.py" if scenes else "integration.py")
+        ).read_text(),
     ]
 
 
 class Relay:
     """Bridge one stream to a verified Pi process, resetting only its sequence on restart."""
 
-    def __init__(self, target, disconnect):
+    def __init__(self, target, disconnect, *, scenes=False):
+        self.scenes = scenes
         self.target = target
         self.disconnect = disconnect
         self.stack = ExitStack()
@@ -52,12 +61,24 @@ class Relay:
 
     def start(self):
         self.peer, _, _ = pi_bench.connect(
-            self.stack, self.target, "int8", self.payload
+            self.stack, self.target, "int8", self.payload, scenes=self.scenes
         )
         self.starts += 1
         self.number = 0
 
     def exchange(self, sequence, frame):
+        if self.scenes:
+            fixture = scene_wire.identify(frame)
+            if not self.target or self.peer is None:
+                raise ValueError("Paired worker required")
+            pi_bench.upload(
+                self.peer.stdin, worker.REQUEST.pack(sequence, len(frame)) + frame, 2
+            )
+            reply = pi_bench.read_exact(self.peer.stdout, worker.NANO_REPLY.size, 2)
+            worker.nano_response(reply, sequence, fixture, scenes=True)
+            boxes = pi_bench.read_exact(self.peer.stdout, scene_wire.SIZE, 2)
+            scene_wire.unpack(boxes)
+            return reply + boxes
         fixture = worker.identify(frame)
         if fixture not in (2, 3):
             raise ValueError("720p fixtures only")
@@ -103,9 +124,11 @@ class Relay:
             return bytes(worker.NANO_REPLY.size)
 
 
-def run(target=None, disconnect=False, seconds=0):
-    command = core_command(pi_bench.local_socket(), target is None, disconnect, seconds)
-    relay = Relay(target, disconnect)
+def run(target=None, disconnect=False, seconds=0, *, scenes=False):
+    command = core_command(
+        pi_bench.local_socket(), target is None, disconnect, seconds, scenes=scenes
+    )
+    relay = Relay(target, disconnect, scenes=scenes)
     with relay.stack, ExitStack() as stack:
         if target:
             relay.start()
@@ -158,7 +181,14 @@ if __name__ == "__main__":
         default=0,
         help="Additional steady sampling after the scenario",
     )
+    parser.add_argument(
+        "--scenes",
+        action="store_true",
+        help="Measure annotated scene accuracy on the Pi",
+    )
     args = parser.parse_args()
+    if args.scenes and (not args.pi or args.disconnect or args.seconds):
+        sys.exit("Use --pi --scenes without other options")
     if not 0 <= args.seconds <= 3600:
         sys.exit("Select 0 to 3600 seconds")
     target = None
@@ -171,7 +201,11 @@ if __name__ == "__main__":
         if not target:
             sys.exit("Missing Pi destination")
     try:
-        print(json.dumps(run(target, args.disconnect, args.seconds), indent=2))
+        print(
+            json.dumps(
+                run(target, args.disconnect, args.seconds, scenes=args.scenes), indent=2
+            )
+        )
     except (OSError, EOFError, RuntimeError, ValueError, subprocess.SubprocessError):
         sys.exit(
             "Lab failed. Check the pinned environment, SSH pairing and scenario privately."

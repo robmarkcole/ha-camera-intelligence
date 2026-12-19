@@ -19,6 +19,7 @@ class Scheduler:
         self.changed = asyncio.Event()
         self.frames = asyncio.Queue(maxsize=1)
         self.online = False
+        self.last_started = None
         self.latency_ms = None
         self.inference_ms = None
         self.queue_ms = None
@@ -124,6 +125,7 @@ class Scheduler:
                 self.online = True
                 self.completed += 1
                 self.failures = 0
+                self.last_started = start
                 self.latency_ms = round(elapsed * 1000, 2)
                 self.queue_ms = round((now - queued) * 1000, 2)
                 self.inference_ms = round(inference_ms, 2)

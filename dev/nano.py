@@ -71,6 +71,17 @@ def classify(scores):
     return (2 if confidence < THRESHOLD else int(index != 0)), confidence
 
 
+def target_box(box):
+    """Convert normalized center format to clipped half-open corners."""
+    cx, cy, width, height = map(float, box)
+    if width < 0 or height < 0:
+        raise ValueError("Invalid predicted dimensions")
+    return tuple(
+        min(1.0, max(0.0, n))
+        for n in (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
+    )
+
+
 def load(mode):
     if os.environ.get("ORT_DISABLE_TELEMETRY") != "1":
         raise RuntimeError("Telemetry must be disabled before imports")
@@ -106,7 +117,7 @@ def load(mode):
     if session.get_providers() != ["CPUExecutionProvider"]:
         raise RuntimeError("Unexpected provider")
 
-    def detect(frame):
+    def detect(frame, localized=False):
         start = perf_counter_ns()
         with Image.open(io.BytesIO(frame)) as image:
             if image.format != "JPEG" or image.size != (1280, 720):
@@ -126,14 +137,21 @@ def load(mode):
             or not np.isfinite(boxes).all()
         ):
             raise ValueError("Invalid model output")
-        # Only the strongest person or road vehicle score is needed by the lab event.
-        scores = logits[0][:, CLASSES].max(axis=0)
-        label, confidence = classify(scores)
+        targets = logits[0][:, CLASSES]
+        label, confidence = classify(targets.max(axis=0))
+        if localized:
+            detections = []
+            for index in np.flatnonzero(targets.max(axis=1) >= 0):
+                kind, score = classify(targets[index])
+                if score >= THRESHOLD:
+                    detections.append((kind, score, target_box(boxes[0, index])))
         end = perf_counter_ns()
-        return (
+        result = (
             label,
             float(confidence),
             (decoded - start, prepared - decoded, inferred - prepared, end - inferred),
         )
+
+        return (*result, detections) if localized else result
 
     return detect, elapsed

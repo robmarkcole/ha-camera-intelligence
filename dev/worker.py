@@ -26,14 +26,14 @@ NANO_REPLY = struct.Struct("!IBBQQI5Qf")
 STAGES = ("verify", "decode", "preprocess", "inference", "postprocess")
 
 
-def nano_response(packet, sequence, expected):
+def nano_response(packet, sequence, expected, *, scenes=False):
     returned, fixture, label, service, cpu, rss, *timings, score = NANO_REPLY.unpack(
         packet
     )
     if (
         returned != sequence
         or fixture != expected
-        or fixture not in (2, 3)
+        or fixture not in (range(64) if scenes else (2, 3))
         or label > 2
         or not math.isfinite(score)
         or not 0 <= score <= 1
@@ -78,7 +78,7 @@ def response(packet, sequence, expected):
     return LABELS[label], service, cpu, rss
 
 
-def serve(source, sink, detect=None):
+def serve(source, sink, detect=None, scenes=None):
     sink.write(READY)
     sink.flush()
     previous = 0
@@ -92,9 +92,11 @@ def serve(source, sink, detect=None):
             raise EOFError("Truncated frame")
         start = time.perf_counter_ns()
         cpu_start = time.process_time_ns()
-        fixture = identify(frame)
+        fixture = scenes.identify(frame) if scenes else identify(frame)
         verified = time.perf_counter_ns() - start
-        if detect is None:
+        if scenes:
+            label, score, stages, boxes = detect(frame, localized=True)
+        elif detect is None:
             label = fixture % 2
         else:
             if fixture not in (2, 3):
@@ -109,6 +111,8 @@ def serve(source, sink, detect=None):
             if detect is None
             else NANO_REPLY.pack(*fields, verified, *stages, score)
         )
+        if scenes:
+            sink.write(scenes.pack(boxes))
         sink.flush()
 
 

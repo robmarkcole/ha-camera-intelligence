@@ -38,6 +38,10 @@ python3 -B -m tools.ha_lab --scripted --disconnect
 
 For a verified lab Pi with [the reviewed artifact directory](docs/NANO_LAB.md#reproduce), use `python3 -B -m tools.ha_lab --pi --seconds 30`. This keeps Nano INT8 warm across requests. Both commands run headlessly, publish no web port and end by unloading the entry.
 
+## Evaluate annotated synthetic scenes
+
+Run `python3 -B -m tools.ha_lab --pi --scenes` in the [reviewed Pi lab](docs/NANO_LAB.md#reproduce). The [64-scene evaluation](docs/SCENES.md) measures object precision, recall and latency through the native HA event bus. It also compares all detected boxes with the single class published by HA. The scenes and COCO annotations can be regenerated locally without a Pi.
+
 ## Measure the Pi round trip
 
 See [the Pi lab protocol and measured results](docs/PI_LAB.md). The optional lab runs the worker in a separate network namespace over a fresh, verified SSH connection. HA stays offline. Both sides accept only the six generated JPEGs. The benchmark measures snapshot request to matching HA event, including the full image transfer.

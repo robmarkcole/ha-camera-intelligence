@@ -33,6 +33,8 @@ An on transition of the synthetic motion sensor wakes sampling immediately when 
 
 The supervisor launches the selected worker over fresh verified SSH, with forwarding disabled. The Pi remains in an isolated network namespace and receives only the pinned artifacts and generated frames. Requests are correlated across worker restarts. This lab pairing depends on the operator's existing verified SSH trust. Product enrollment and key revocation remain separate work.
 
+The [annotated scene evaluation](SCENES.md) is a separate opt-in run. It uses its own pinned 720p fixtures and adds box measurements alongside the normal single-label observation. It cannot be combined with scripted or disconnect modes.
+
 ## Automation and diagnostics
 
 | Surface | Meaning |

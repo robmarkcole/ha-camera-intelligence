@@ -52,7 +52,11 @@ def check_components():
                 allowed.update({"homeassistant", "probatio"})
             if folder == "tools":
                 allowed.update({"privacy", "tools"})
-            if folder == "tools" and path.name in ("pi_bench.py", "ha_lab.py"):
+            if folder == "tools" and path.name in (
+                "pi_bench.py",
+                "ha_lab.py",
+                "export_scenes.py",
+            ):
                 allowed.add("dev")
             if folder == "dev" and path.name == "nano.py":
                 allowed.update({"onnxruntime", "packaging", "numpy", "PIL"})
@@ -60,6 +64,20 @@ def check_components():
                 allowed.update({"tools", "dev"})
             if folder == "dev" and path.name in ("smoke.py", "benchmark.py"):
                 allowed.update({"homeassistant", "PIL", "smoke", "worker"})
+            if folder == "dev" and path.name == "scenes.py":
+                allowed.add("PIL")
+            if folder == "dev" and path.name == "scene_eval.py":
+                allowed.update(
+                    {
+                        "homeassistant",
+                        "metrics",
+                        "scenes",
+                        "scene_wire",
+                        "worker",
+                        "smoke",
+                        "custom_components",
+                    }
+                )
             if folder == "dev" and path.name == "integration.py":
                 allowed.update(
                     {

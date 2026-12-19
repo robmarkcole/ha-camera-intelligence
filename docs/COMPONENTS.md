@@ -10,6 +10,10 @@ Use Apache-2.0 for original project code. No model files, weights, training code
 | `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` | [MIT](https://github.com/actions/checkout/blob/3d3c42e5aac5ba805825da76410c181273ba90b1/LICENSE). Read-only checkout in CI only. |
 | `ghcr.io/home-assistant/home-assistant@sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d` | [Core 2026.12.2](https://github.com/home-assistant/core/blob/2026.12.2/LICENSE.md) under Apache-2.0. Unmodified upstream development environment only. Use its bundled [Pillow 13.0.0](https://github.com/python-pillow/Pillow/blob/13.0.0/LICENSE) (MIT-CMU per image metadata) for synthetic frames. No image distribution or blanket approval of bundled components. |
 
+## Synthetic evaluation
+
+Use the same pinned image and bundled Pillow for the procedural street renderer. Shapes, colors and ground truth are generated in memory by project code. No external assets, third-party datasets, calibration or training dependencies are involved. The separate evaluation allowlist contains only hashes of generated JPEGs.
+
 ## Integration forms
 
 The pinned Core 2026.12.2 environment includes Probatio 0.13.0 (MIT per installed metadata). Use its existing schema API and HA selectors for config and options forms inside that development image. No installer or new wheel is involved. The manifest requires only HA's camera integration and declares no Python package requirements. The offline check limits the import exception to the custom component and verifies the manifest.
