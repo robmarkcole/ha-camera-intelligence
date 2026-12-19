@@ -14,9 +14,13 @@ Use Apache-2.0 for original project code. No runtime model, weights, training co
 
 The lab uses installed OpenSSH (client tested with 10.3p1) and the Pi operating system's Bubblewrap (tested with 0.12.0) as external commands. OpenSSH carries standard streams. Bubblewrap creates the isolated process. Check the operating system packages' own copyright and license notices. These tools are neither bundled nor linked into the worker. No downloads, new Python packages or model artifacts are needed. This decision covers running the lab only. Packaging either utility would require a separate distribution review.
 
+## Scoped local inference
+
+See [the RF-DETR Nano decision](NANO_LICENSES.md) for the exact approved local lab artifacts, license evidence, transitive dependencies and release limits.
+
 ## Held for review
 
-RF-DETR Nano is the sole planned detector. Before even downloading weights into a project workflow, record the exact source and checkpoint licenses separately. Review base weights, dataset terms, export and quantization tools, calibration data, inference runtime, native libraries and transitive dependencies. A permissive code license alone cannot authorize a model. No auto-downloads, telemetry, gated assets or mandatory keys.
+RF-DETR Nano is the sole planned detector. Before downloading any other weights into a project workflow, record the exact source and checkpoint licenses separately. Review base weights, dataset terms, export and quantization tools, calibration data, inference runtime, native libraries and transitive dependencies. A permissive code license alone cannot authorize a model. No auto-downloads, telemetry, gated assets or mandatory keys.
 
 For each addition or update, propose the following in a separate review before adoption.
 
