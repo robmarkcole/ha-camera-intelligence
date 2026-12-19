@@ -2,6 +2,8 @@
 
 import getpass
 import json
+import os
+import struct
 import re
 import select
 import shlex
@@ -10,16 +12,30 @@ import sys
 import time
 from pathlib import Path
 
+from dev import nano
 from tools import dev_ha
 
 DEV = Path(__file__).resolve().parents[1] / "dev"
 
 
-def worker_command(target):
+def worker_command(target, mode=None):
     if not re.fullmatch(
         r"(?:[a-zA-Z0-9_][\w.-]*@)?[a-zA-Z0-9][\w.-]*", target, re.ASCII
     ):
         raise ValueError("Invalid SSH destination")
+    source = (DEV / "worker.py").read_text()
+    if mode:
+        if mode not in nano.MODELS:
+            raise ValueError("Unsupported model")
+        source = (
+            "import sys,struct,pathlib\nsys.path.insert(0, '/tmp')\n"
+            f"pathlib.Path('/tmp/worker.py').write_text({source!r})\n"
+            f"pathlib.Path('/tmp/nano.py').write_text({(DEV / 'nano.py').read_text()!r})\n"
+            "import worker, nano\n"
+            f"detect, elapsed = nano.load({mode!r})\n"
+            "sys.stdout.buffer.write(struct.pack('!Q', elapsed))\n"
+            "worker.serve(sys.stdin.buffer, sys.stdout.buffer, detect)"
+        )
     remote = [
         "bwrap",
         "--unshare-all",
@@ -41,11 +57,22 @@ def worker_command(target):
         "--tmpfs",
         "/tmp",
         "--clearenv",
+        "--setenv",
+        "ORT_DISABLE_TELEMETRY",
+        "1",
+        "--setenv",
+        "LD_LIBRARY_PATH",
+        "/usr/lib/aarch64-linux-gnu/blas:/usr/lib/aarch64-linux-gnu/lapack",
+        *(
+            ["--ro-bind", "/sys/devices/system/cpu", "/sys/devices/system/cpu"]
+            if mode
+            else []
+        ),
         "/usr/bin/python3",
         "-I",
         "-B",
         "-c",
-        (DEV / "worker.py").read_text(),
+        source,
     ]
     return [
         "ssh",
@@ -72,7 +99,7 @@ def worker_command(target):
     ]
 
 
-def ha_command(socket):
+def ha_command(socket, mode=None):
     # Keep stdin available for replies. Only trusted source goes into tmpfs.
     source = "import sys, pathlib\nsys.path.insert(0, '/tmp')\n"
     for name in ("smoke.py", "worker.py"):
@@ -82,18 +109,40 @@ def ha_command(socket):
     return [
         *dev_ha.command(socket)[:-1],
         "-c",
-        source + (DEV / "benchmark.py").read_text(),
+        source + f"NANO_MODE = {mode!r}\n" + (DEV / "benchmark.py").read_text(),
     ]
 
 
-def benchmark(target):
+def upload(pipe, payload):
+    # Raw pipes allow partial writes. Bound startup even if the remote stops reading.
+    remaining = memoryview(payload)
+    limit = time.monotonic() + 90
+    os.set_blocking(pipe.fileno(), False)
+    try:
+        while remaining:
+            wait = limit - time.monotonic()
+            if wait <= 0 or not select.select([], [pipe], [], wait)[1]:
+                raise TimeoutError("Upload deadline exceeded")
+            count = pipe.write(remaining[:65536])
+            if count:
+                remaining = remaining[count:]
+    finally:
+        os.set_blocking(pipe.fileno(), True)
+
+
+def benchmark(target, mode=None):
     socket = subprocess.check_output(
         ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
         text=True,
         stderr=subprocess.DEVNULL,
     ).strip()
-    core = ha_command(socket)
-    remote = worker_command(target)
+    core = ha_command(socket, mode)
+    remote = worker_command(target, mode)
+    if mode:
+        folder = Path(os.environ.get("NANO_ARTIFACTS", "")).resolve()
+        if folder.is_relative_to(DEV.parent):
+            raise ValueError("Use an external artifact directory")
+        payload = nano.bundle(folder, mode)
     start = time.monotonic()
     with subprocess.Popen(
         remote,
@@ -103,6 +152,12 @@ def benchmark(target):
         bufsize=0,
     ) as peer:
         try:
+            if mode:
+                upload(peer.stdin, payload)
+                del payload
+                if not select.select([peer.stdout], [], [], 30)[0]:
+                    raise SystemExit("Pi model setup timed out")
+                load_ms = struct.unpack("!Q", peer.stdout.read(8))[0] / 1_000_000
             if (
                 not select.select([peer.stdout], [], [], 15)[0]
                 or peer.stdout.read(4) != b"LAB1"
@@ -131,21 +186,23 @@ def benchmark(target):
     if len(reports) != 1:
         raise ValueError("Missing aggregate report")
     print("SSH and worker ready (ms)", ready)
+    if mode:
+        print("Session load (ms)", round(load_ms, 3))
     for row in json.loads(reports[0]):
         print(json.dumps(row))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 1:
-        sys.exit("Supply the lab SSH destination on stdin only")
+    if sys.argv[1:] not in ([], ["--nano", "int8"], ["--nano", "fp32"]):
+        sys.exit("Optional arguments are --nano int8 or --nano fp32")
     try:
         destination = (
             getpass.getpass("Verified Pi SSH destination (hidden) ")
             if sys.stdin.isatty()
             else sys.stdin.readline(256)
         )
-        benchmark(destination.strip())
-    except (OSError, ValueError, subprocess.SubprocessError):
+        benchmark(destination.strip(), sys.argv[2] if len(sys.argv) == 3 else None)
+    except (OSError, ValueError, struct.error, subprocess.SubprocessError):
         sys.exit(
             "Lab run aborted. Check the pinned image, worker and transport privately."
         )

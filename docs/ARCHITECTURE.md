@@ -6,6 +6,8 @@
 
 The [optional Pi lab](PI_LAB.md) reuses the same disposable Core startup but swaps in an in-memory replay camera and a separate scripted worker. The harness connects two isolated processes over standard streams. Its fixed binary messages and SSH lifecycle are private to the benchmark. They do not define a product pairing protocol.
 
+The [Nano experiment](NANO_LAB.md) adds a real CPU inference path for the same 720p fixtures. It emits one test observation per request, including an explicit empty result. Empty results, worker failures and visit transitions are distinct.
+
 ## Next vertical slice
 
 1. **Integration** under `custom_components/camera_intelligence`. Use a UI config flow to select an HA camera and an optional motion trigger. HA obtains the image using its camera API and keeps all HA and camera credentials. Do no blocking work on the HA event loop.

@@ -6,7 +6,7 @@ Aim for useful local notifications on hardware people already own. One camera, o
 | --- | --- | --- |
 | 0. Safe foundation | Ready for review | Offline checks pass. An isolated dev Core retrieves a synthetic JPEG and receives the scripted event. |
 | 1. HA to worker round trip | [Pi benchmark complete](docs/PI_LAB.md), integration pending | An integration in dev Core selects a synthetic camera through a config flow. A separately isolated scripted worker returns a correlated observation. Record cold and warm latency, dropped work, timeout and recovery. |
-| 2. Local inference | License review required | Approve the full artifact chain. Benchmark RF-DETR Nano on a dedicated Raspberry Pi 5 (4 GB, CPU) and existing x86-64 Linux hardware. Verify a reproducible offline build. |
+| 2. Local inference | [Pi 720p measured](docs/NANO_LAB.md), [local evaluation reviewed](docs/NANO_LICENSES.md) | Approve the full artifact chain. Benchmark RF-DETR Nano on a dedicated Raspberry Pi 5 (4 GB, CPU) and existing x86-64 Linux hardware. Verify a reproducible offline build. |
 | 3. Useful alerts | Planned | Show people and vehicles in selected zones as HA events and availability-aware entities. Replays prove one alert per visit, cooldown and outage recovery. HA automations own notifications. |
 | 4. Installation | Planned | Validate an HA-native integration onboarding path, pairing, diagnostics, upgrade, removal and rollback entirely on dev HA. Publish only after separate release review. |
 | 5. Corrections and training | Research | Evaluate an opt-in correction loop and reversible per-camera model updates against held-out visits. |
@@ -16,7 +16,7 @@ Aim for useful local notifications on hardware people already own. One camera, o
 
 - Start with a native Home Assistant integration and UI setup. Determine the supported distribution channel before making store claims. An optional same-host HA app can package a worker later if measured spare capacity allows it. HA hardware never has to run inference.
 - Use a separate paired worker. Start with a Python prototype and a native inference runtime, subject to component review. Profile decode, resizing, inference and queueing before deciding whether any service needs Rust.
-- Target RF-DETR Nano only. Compare a static-shape ONNX INT8 candidate with a reference on the same synthetic scenes. Record accuracy loss, thermal behavior, CPU and peak memory. Keep one warm model. No implicit fallbacks to unreviewed artifacts.
+- Target RF-DETR Nano only. The first benchmark compares dynamic INT8 and FP32 with runtime dimensions fixed. Compare a separately reviewed static-shape ONNX INT8 candidate with a reference on the same synthetic scenes. Record accuracy loss, thermal behavior, CPU and peak memory. Keep one warm model. No implicit fallbacks to unreviewed artifacts.
 - Use motion or an HA trigger to prioritize work, plus bounded sampling to catch missed motion. Start with one camera. Add fair scheduling across cameras only after one stream is reliable.
 - No MQTT broker, NVR, continuous video, plate recognition, direct camera credentials, hosted inference, general chat model calls or required third-party accounts.
 

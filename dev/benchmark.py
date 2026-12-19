@@ -20,6 +20,7 @@ from homeassistant.core import callback
 import worker
 from smoke import EVENT, SyntheticCamera, run_core
 
+MODEL = globals().get("NANO_MODE")
 SIZES = ((320, 240), (1280, 720), (1920, 1080))
 COUNT = 100
 INTERVAL = 0.2
@@ -49,8 +50,12 @@ class ReplayCamera(SyntheticCamera):
 
 
 def send(sequence, content, expected):
-    sys.stdout.buffer.write(worker.request(sequence, content, expected))
+    before = perf_counter_ns()
+    payload = worker.request(sequence, content, expected)
+    prepared = perf_counter_ns() - before
+    sys.stdout.buffer.write(payload)
     sys.stdout.buffer.flush()
+    return prepared
 
 
 async def sample(hass, reader, sequence, expected):
@@ -67,11 +72,24 @@ async def sample(hass, reader, sequence, expected):
             start = perf_counter_ns()
             image = await camera.async_get_image(hass, "camera.synthetic")
             retrieved = perf_counter_ns()
-            await hass.async_add_executor_job(send, sequence, image.content, expected)
-            packet = await reader.readexactly(worker.REPLY.size)
-            label, service, cpu, rss = worker.response(packet, sequence, expected)
+            prepared = await hass.async_add_executor_job(
+                send, sequence, image.content, expected
+            )
+            stages = {}
+            if MODEL:
+                packet = await reader.readexactly(worker.NANO_REPLY.size)
+                label, service, cpu, rss, stages, confidence = worker.nano_response(
+                    packet, sequence, expected
+                )
+            else:
+                packet = await reader.readexactly(worker.REPLY.size)
+                label, service, cpu, rss = worker.response(packet, sequence, expected)
             replied = perf_counter_ns()
             observation = {"sequence": sequence, "label": label, "synthetic": True}
+            if MODEL:
+                observation["score"] = confidence
+            if service + prepared > replied - retrieved:
+                raise ValueError("Invalid timing")
             hass.bus.async_fire(EVENT, observation)
             end, data = await received
             if data != observation or service > replied - retrieved:
@@ -81,7 +99,10 @@ async def sample(hass, reader, sequence, expected):
                 "retrieval": retrieved - start,
                 "worker": service,
                 "cpu": cpu,
-                "residual": replied - retrieved - service,
+                "residual": replied - retrieved - service - prepared,
+                "prepare_request": prepared,
+                **stages,
+                "positive": label != "none",
                 "dispatch": end - replied,
                 "rss_kib": rss,
             }
@@ -91,7 +112,19 @@ async def sample(hass, reader, sequence, expected):
 
 def summary(samples):
     result = {"peak_kib": max(row["rss_kib"] for row in samples)}
-    for key in ("total", "retrieval", "worker", "cpu", "residual", "dispatch"):
+    if MODEL:
+        result["mode"] = MODEL
+        result["positive_events"] = sum(row["positive"] for row in samples)
+    for key in (
+        "total",
+        "retrieval",
+        "worker",
+        "cpu",
+        "residual",
+        "dispatch",
+        "prepare_request",
+        *(worker.STAGES if MODEL else ()),
+    ):
         values = sorted(row[key] for row in samples)
         result[key] = [
             round(ns / 1_000_000, 4)
@@ -107,6 +140,8 @@ async def measure(hass, entity, reader):
     sequence = 0
     results = []
     for group, (width, height) in enumerate(SIZES):
+        if MODEL and height != 720:
+            continue
         frames = [
             await hass.async_add_executor_job(make_jpeg, width, height, i)
             for i in range(2)
@@ -117,9 +152,12 @@ async def measure(hass, entity, reader):
             sequence += 1
             entity.content = frames[index % 2]
             before = asyncio.get_running_loop().time()
+            if index == 1:
+                warm_start = before
             row = await sample(hass, reader, sequence, 2 * group + index % 2)
             if index == 0:
                 first = row["total"]
+                first_service = row["worker"]
             else:
                 rows.append(row)
             remaining = INTERVAL - (asyncio.get_running_loop().time() - before)
@@ -127,14 +165,17 @@ async def measure(hass, entity, reader):
                 overruns += 1
             if index < COUNT:
                 await asyncio.sleep(max(0, remaining))
+        elapsed = asyncio.get_running_loop().time() - warm_start
         results.append(
             {
                 "width": width,
                 "height": height,
                 "bytes": list(map(len, frames)),
                 "first_ms": round(first / 1_000_000, 4),
+                "first_service_ms": round(first_service / 1_000_000, 4),
                 "n": len(rows),
                 "overruns": overruns,
+                "warm_hz": round(len(rows) / elapsed, 3),
                 "max_ms": round(max(r["total"] for r in rows) / 1_000_000, 4),
                 **summary(rows),
             }

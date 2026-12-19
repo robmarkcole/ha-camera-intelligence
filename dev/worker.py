@@ -1,6 +1,7 @@
 """Single-flight scripted lab worker and binary protocol. No sockets or files."""
 
 import hashlib
+import math
 import resource
 import struct
 import sys
@@ -21,6 +22,33 @@ MAX_BYTES = 512 * 1024
 REQUEST = struct.Struct("!II")
 REPLY = struct.Struct("!IBBQQI")
 READY = b"LAB1"
+NANO_REPLY = struct.Struct("!IBBQQI5Qf")
+STAGES = ("verify", "decode", "preprocess", "inference", "postprocess")
+
+
+def nano_response(packet, sequence, expected):
+    returned, fixture, label, service, cpu, rss, *timings, score = NANO_REPLY.unpack(
+        packet
+    )
+    if (
+        returned != sequence
+        or fixture != expected
+        or fixture not in (2, 3)
+        or label > 2
+        or not math.isfinite(score)
+        or not 0 <= score <= 1
+        or sum(timings) > service
+        or not timings[3]
+    ):
+        raise ValueError("Invalid inference reply")
+    return (
+        (*LABELS, "none")[label],
+        service,
+        cpu,
+        rss,
+        dict(zip(STAGES, timings)),
+        score,
+    )
 
 
 def identify(frame):
@@ -50,7 +78,7 @@ def response(packet, sequence, expected):
     return LABELS[label], service, cpu, rss
 
 
-def serve(source, sink):
+def serve(source, sink, detect=None):
     sink.write(READY)
     sink.flush()
     previous = 0
@@ -65,11 +93,22 @@ def serve(source, sink):
         start = time.perf_counter_ns()
         cpu_start = time.process_time_ns()
         fixture = identify(frame)
-        label = fixture % 2
+        verified = time.perf_counter_ns() - start
+        if detect is None:
+            label = fixture % 2
+        else:
+            if fixture not in (2, 3):
+                raise ValueError("Only 720p fixtures are permitted")
+            label, score, stages = detect(frame)
         cpu = time.process_time_ns() - cpu_start
         service = time.perf_counter_ns() - start
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        sink.write(REPLY.pack(sequence, fixture, label, service, cpu, peak))
+        fields = (sequence, fixture, label, service, cpu, peak)
+        sink.write(
+            REPLY.pack(*fields)
+            if detect is None
+            else NANO_REPLY.pack(*fields, verified, *stages, score)
+        )
         sink.flush()
 
 

@@ -1,4 +1,6 @@
-# Dev HA to Raspberry Pi 5 latency
+# Dev HA to Raspberry Pi 5 scripted latency
+
+For actual inference with the same 720p inputs, see [the Nano benchmark](NANO_LAB.md).
 
 **A warm 720p request took 32.7 ms at the median and 44.3 ms at p95** in the repeat run. This covers a generated JPEG retrieved through HA, transfer to a separate Pi, a scripted classification, the reply and delivery to the matching HA event listener. No real camera, network camera fetch, JPEG decode, ML inference, arrival detection or notification is included.
 
@@ -48,4 +50,4 @@ Separately, a stalled response, incorrect sequence and disconnected pipe were in
 
 ## Interpretation
 
-Keep the worker warm and use 720p as a starting point for the next controlled comparison. Measure actual decode and inference separately once licensing is resolved. Compare accuracy against 1080p on identical synthetic scenes before selecting a default. Camera freshness, motion-trigger delay and model cost remain unknown. No production deployment or latency guarantee follows from this lab.
+Keep the worker warm and use 720p as a starting point for the next controlled comparison. The subsequent Nano benchmark measures actual decode and inference separately. Compare accuracy against 1080p on identical synthetic scenes before selecting a default. Camera freshness, motion-trigger delay and model cost remain unknown. No production deployment or latency guarantee follows from this lab.

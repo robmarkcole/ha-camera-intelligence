@@ -1,6 +1,6 @@
 # Component review
 
-Use Apache-2.0 for original project code. No runtime model, weights, training code or third-party Python packages ship in this branch. No account or API key is required by the test loop.
+Use Apache-2.0 for original project code. No model files, weights, training code or third-party Python packages ship with this repository. No account or API key is required by the test loop.
 
 ## Approved scope
 
@@ -29,4 +29,4 @@ For each addition or update, propose the following in a separate review before a
 3. Check the complete shipped dependency tree and model lineage. Include an offline reproducibility and removal plan.
 4. Obtain maintainer approval, update this ledger and automated checks, then add the component with required notices. Stop at any unresolved terms.
 
-The offline check matches direct imports and the two external pins. It cannot establish legal rights, inspect dynamic imports or approve a new component. Review changes to the ledger, workflow and checks together.
+The offline check matches direct imports and the external pins, including the Nano lab inventory. It cannot establish legal rights, inspect dynamic imports or approve a new component. Review changes to the ledger, workflow and checks together.

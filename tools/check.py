@@ -29,11 +29,20 @@ def check_components():
     for pin in actions + images:
         if pin not in ledger:
             sys.exit("Missing component review for pinned dependency")
+    nano = (ROOT / "dev/nano.py").read_text()
+    review = (ROOT / "docs/NANO_LICENSES.md").read_text()
+    pins = set(re.findall(r'"([a-f0-9]{64})"', nano))
+    if len(pins) != 5 or any(pin not in review for pin in pins):
+        sys.exit("Missing Nano or wheel license evidence")
     for folder in ("tools", "dev", "tests"):
         for path in (ROOT / folder).glob("*.py"):
             allowed = set(sys.stdlib_module_names)
             if folder == "tools":
                 allowed.update({"privacy", "tools"})
+            if folder == "tools" and path.name == "pi_bench.py":
+                allowed.add("dev")
+            if folder == "dev" and path.name == "nano.py":
+                allowed.update({"onnxruntime", "packaging", "numpy", "PIL"})
             if folder == "tests":
                 allowed.update({"tools", "dev"})
             if folder == "dev" and path.name in ("smoke.py", "benchmark.py"):

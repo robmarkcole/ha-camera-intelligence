@@ -2,7 +2,7 @@
 
 Local person and vehicle alerts for Home Assistant, with inference on a separate machine. Home Assistant will own cameras, credentials and automations. A paired worker will process selected snapshots and return observations.
 
-**Foundation only.** Disposable development tests exercise the Home Assistant camera API and event bus, either locally or through a temporary scripted worker on a Raspberry Pi 5. There is no installable integration, trained detector or persistent Pi service yet.
+**Development lab only.** Run a scripted smoke test or real RF-DETR Nano inference through a disposable Raspberry Pi 5 worker. See [720p measurements and stage timings](docs/NANO_LAB.md) and [the model and dependency decision](docs/NANO_LICENSES.md). The repository contains no weights, installable integration or persistent service.
 
 ## Start here
 
