@@ -7,6 +7,7 @@
         "description": "Use the paired development worker. Motion speeds up sampling while the synthetic motion sensor is on.",
         "data": {
           "camera": "Development camera",
+          "zone": "Alert zone",
           "baseline": "Baseline samples per second",
           "motion": "Samples per second during motion"
         }
@@ -20,8 +21,9 @@
   "options": {
     "step": {
       "init": {
-        "title": "Sampling schedule",
+        "title": "Sampling and alerts",
         "data": {
+          "zone": "Alert zone",
           "baseline": "Baseline samples per second",
           "motion": "Samples per second during motion"
         }

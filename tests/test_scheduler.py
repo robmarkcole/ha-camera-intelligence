@@ -57,6 +57,74 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
         self.runtime.offer(self.now, value)
         await asyncio.wait_for(self.runtime.frames.join(), 1)
 
+    async def test_zone_entry_occlusion_exit_and_cooldown(self):
+        self.runtime.zone = "center"
+        outside = ("person", 0.95, 30, [("person", 0.95, (0, 0, 0.4, 1))])
+        inside = observation("person")
+        for t, frame in enumerate([outside, inside, *([outside] * 5), inside, inside]):
+            self.now = t / 4
+            await self.process(frame)
+        self.assertEqual(
+            [i for i, (_, labels) in enumerate(self.received) if labels], [1]
+        )
+        self.now = 2.25
+        await self.process(inside)
+        self.assertEqual(self.received[-1][1], ("person",))
+        self.assertEqual(self.received[0][0][2], outside[3])
+
+    async def test_zone_absence_uses_elapsed_time_across_rates(self):
+        self.runtime.zone = "center"
+        for t, frame in [
+            (0, "person"),
+            (1, "none"),
+            (2, "none"),
+            (3, "person"),
+            (5, "none"),
+            (5.25, "none"),
+            (5.5, "none"),
+            (5.75, "person"),
+            (6, "none"),
+            (7, EOFError()),
+            (11, "none"),
+            (12, "person"),
+        ]:
+            self.now = t
+            await self.process(frame)
+        self.assertEqual(
+            [i for i, (_, labels) in enumerate(self.received) if labels], [0, 3]
+        )
+
+    async def test_zone_edges_and_secondary_target(self):
+        for x, expected in [(0.24, False), (0.25, True), (0.749, True), (0.75, False)]:
+            self.assertEqual(policy.in_zone((x, 0, x, 1), "center"), expected)
+        self.assertTrue(policy.in_zone((0.4, 0, 0.6, 1), "right"))
+        self.assertFalse(policy.in_zone((0.4, 0, 0.6, 1), "left"))
+        self.runtime.zone = "right"
+        await self.process(observation("person", "person", "person", "vehicle"))
+        self.assertEqual(self.received[-1][1], ("vehicle",))
+
+    async def test_zone_misses_are_per_class_and_faults_do_not_advance_them(self):
+        self.runtime.zone = "center"
+        for t, frame in enumerate(
+            [
+                observation("person", "vehicle"),
+                "vehicle",
+                "vehicle",
+                EOFError(),
+                observation("person", "vehicle"),
+                "person",
+                "person",
+                "person",
+                observation("person", "vehicle"),
+            ]
+        ):
+            self.now = t / 2
+            await self.process(frame)
+        self.assertEqual(
+            [labels for _, labels in self.received if labels],
+            [("person", "vehicle"), ("vehicle",)],
+        )
+
     async def test_slow_worker_keeps_only_latest(self):
         entered, release = asyncio.Event(), asyncio.Event()
         original = self.runtime.infer

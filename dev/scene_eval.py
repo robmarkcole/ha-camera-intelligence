@@ -1,6 +1,7 @@
 """Headless native HA evaluation. Only generated, hash-pinned inputs are allowed."""
 
 import asyncio
+from bisect import bisect_right
 from collections import deque
 import json
 import logging
@@ -18,6 +19,9 @@ import metrics
 import scenes
 import scene_wire
 import worker
+
+if globals()["VISITS"]:
+    import visits
 from smoke import SyntheticCamera, run_core
 from custom_components.camera_intelligence.const import (
     CAMERA,
@@ -47,7 +51,11 @@ class SceneCamera(SyntheticCamera):
 
 
 def send(sequence, image):
-    index = scene_wire.identify(image)
+    index = (
+        scene_wire.identify_visit(image)
+        if globals()["VISITS"]
+        else scene_wire.identify(image)
+    )
     sys.stdout.buffer.write(worker.REQUEST.pack(sequence, len(image)) + image)
     sys.stdout.buffer.flush()
     return index
@@ -179,14 +187,167 @@ async def measure(hass, entity, reader):
     print("LAB " + json.dumps(report), file=sys.stderr, flush=True)
 
 
+def visit_frames():
+    frames = {}
+    for i, pose in enumerate(visits.fixtures()):
+        frame, annotation = visits.render(scenes, pose)
+        if scene_wire.identify_visit(frame) != i:
+            raise ValueError("Unreviewed visit fixture")
+        for kind, (left, _, right, _) in annotation["objects"]:
+            inside = 320 <= (left + right) / 2 < 960
+            if inside != (pose[1 if kind == "person" else 2] >= 2):
+                raise ValueError("Pose outside annotated region")
+        frames[pose] = (i, frame)
+    return frames
+
+
+class VisitCamera(SyntheticCamera):
+    """Select the current pose by elapsed time, independent of scheduler progress."""
+
+    origin = None
+    finished = False
+
+    async def async_camera_image(self, width=None, height=None):
+        if self.finished:
+            await asyncio.Event().wait()
+        now = monotonic()
+        if self.origin is None and self.samples:
+            self.origin = now
+        elapsed = now - self.origin if self.origin is not None else -1
+        self.finished = elapsed >= visits.DURATION
+        step = max(0, bisect_right(self.times, elapsed) - 1)
+        index, image = self.frames[self.poses[step]]
+        self.samples.append((elapsed, index))
+        return image
+
+
+async def measure_visits(hass, entity, reader):
+    entity.frames = await hass.async_add_executor_job(visit_frames)
+    transitions, truth = visits.schedule()
+    entity.times, entity.poses = zip(*transitions)
+    entity.samples = []
+    session = hass.data[LAB] = Evaluation(hass, entity, reader)
+    events, results = [], []
+    entries = hass.config_entries
+    flow = await entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await entries.flow.async_configure(
+        flow["flow_id"],
+        {
+            "camera": CAMERA,
+            "baseline": str(globals()["VISIT_HZ"]),
+            "motion": "off",
+            "zone": "center",
+        },
+    )
+    entry = result["result"]
+    runtime = entry.runtime_data
+
+    @callback
+    def observed(event):
+        results.append((monotonic(), session.replies.popleft(), event.data))
+
+    @callback
+    def arrived(event):
+        events.append((monotonic(), session.sequence, event.data))
+
+    remove = hass.bus.async_listen(OBSERVATION, observed)
+    remove_detection = hass.bus.async_listen(DETECTION, arrived)
+    try:
+        async with asyncio.timeout(visits.DURATION + 6):
+            while not entity.finished or len(results) < len(entity.samples):
+                if runtime.errors or runtime.expired or runtime.replaced:
+                    raise RuntimeError("Incomplete visit run")
+                await asyncio.sleep(0.02)
+            await hass.async_block_till_done()
+    finally:
+        remove_detection()
+        remove()
+        await entries.async_unload(entry.entry_id)
+    if (
+        runtime.errors
+        or runtime.expired
+        or runtime.replaced
+        or session.replies
+        or len(entity.samples) != len(results)
+        or len(results) != session.sequence
+    ):
+        raise ValueError("Incomplete visit replay")
+    origin = entity.origin
+    service, inference = [], []
+    outside = 0
+    for (elapsed, index), (end, reply, data) in zip(
+        entity.samples, results, strict=True
+    ):
+        actual, boxes, _, stages = reply
+        reported = [
+            (obj["label"], obj["score"], tuple(obj["box"])) for obj in data["objects"]
+        ]
+        if index != actual or data["zone"] != "center" or boxes != reported:
+            raise ValueError("Mismatched observation")
+        if 0 <= elapsed < visits.DURATION:
+            for obj in data["objects"]:
+                x1, _, x2, _ = obj["box"]
+                inside = 0.25 <= (x1 + x2) / 2 < 0.75
+                if obj["in_zone"] != inside:
+                    raise ValueError("Wrong zone membership")
+                outside += not inside
+            service.append((end - origin - elapsed) * 1000)
+            inference.append(stages["inference"] / 1_000_000)
+    alerts = []
+    for end, sequence, data in events:
+        elapsed = entity.samples[sequence - 1][0]
+        expected = [
+            obj
+            for obj in results[sequence - 1][2]["objects"]
+            if obj["label"] == data["label"] and obj["in_zone"]
+        ]
+        if (
+            data["zone"] != "center"
+            or not expected
+            or data["objects"] != expected
+            or data["count"] != len(expected)
+        ):
+            raise ValueError("Mismatched alert")
+        alerts.append((data["label"], elapsed, end - origin))
+    report = visits.score(truth, alerts, metrics.timing)
+    opportunities = sum(
+        any(start <= t < end for t, _ in entity.samples) for _, start, end in truth
+    )
+    detected = sum(
+        any(
+            start <= t < end
+            and any(obj["in_zone"] and obj["label"] == kind for obj in data["objects"])
+            for (t, _), (_, _, data) in zip(entity.samples, results, strict=True)
+        )
+        for kind, start, end in truth
+    )
+    report.update(
+        {
+            "duration_s": round(visits.DURATION, 2),
+            "frames": len(service),
+            "outside_boxes": outside,
+            "sample_hz": runtime.baseline,
+            "visits_sampled": opportunities,
+            "visits_with_in_zone_detection": detected,
+            "sample_to_observation": metrics.timing(service),
+            "inference": metrics.timing(inference),
+        }
+    )
+    print("LAB " + json.dumps(report), file=sys.stderr, flush=True)
+
+
 async def main():
     reader = asyncio.StreamReader()
     transport, _ = await asyncio.get_running_loop().connect_read_pipe(
         lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer
     )
     try:
-        entity = SceneCamera()
-        await run_core(entity, lambda hass: measure(hass, entity, reader))
+        if globals()["VISITS"]:
+            entity = VisitCamera()
+            await run_core(entity, lambda hass: measure_visits(hass, entity, reader))
+        else:
+            entity = SceneCamera()
+            await run_core(entity, lambda hass: measure(hass, entity, reader))
     finally:
         transport.close()
 

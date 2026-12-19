@@ -19,12 +19,14 @@ from tools import dev_ha
 DEV = Path(__file__).resolve().parents[1] / "dev"
 
 
-def worker_command(target, mode=None, *, scenes=False, multi=False):
+def worker_command(target, mode=None, *, scenes=False, multi=False, visits=False):
     if not re.fullmatch(
         r"(?:[a-zA-Z0-9_][\w.-]*@)?[a-zA-Z0-9][\w.-]*", target, re.ASCII
     ):
         raise ValueError("Invalid SSH destination")
     source = (DEV / "worker.py").read_text()
+    if visits and not scenes:
+        raise ValueError("Visit replay requires scene mode")
     if (scenes or multi) and mode != "int8":
         raise ValueError("Multi-object inference requires INT8")
     if mode:
@@ -44,6 +46,8 @@ def worker_command(target, mode=None, *, scenes=False, multi=False):
                 "import scene_wire\n"
             )
         extension = "scene_wire" if scenes or multi else "None"
+        if visits:
+            extension = "scene_wire.VISITS"
         source += f"worker.serve(sys.stdin.buffer, sys.stdout.buffer, detect, {extension}, scenes={scenes!r})"
     remote = [
         "bwrap",
@@ -160,11 +164,11 @@ def worker_payload(mode):
     return nano.bundle(folder, mode)
 
 
-def connect(stack, target, mode, payload, *, scenes=False, multi=False):
+def connect(stack, target, mode, payload, *, scenes=False, multi=False, visits=False):
     start = time.monotonic()
     peer = stack.enter_context(
         subprocess.Popen(
-            worker_command(target, mode, scenes=scenes, multi=multi),
+            worker_command(target, mode, scenes=scenes, multi=multi, visits=visits),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,

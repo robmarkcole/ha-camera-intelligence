@@ -28,6 +28,7 @@ class Arrival(LabEntity, EventEntity):
                 arrival["label"],
                 {
                     "synthetic": True,
+                    "zone": arrival["zone"],
                     "count": arrival["count"],
                     "score": arrival["score"],
                 },

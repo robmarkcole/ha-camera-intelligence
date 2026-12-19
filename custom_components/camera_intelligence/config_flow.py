@@ -6,6 +6,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig
 
 from .const import CAMERA, DOMAIN, LAB
+from .scheduler import ZONES
 
 
 def choices(items):
@@ -14,6 +15,9 @@ def choices(items):
 
 def settings(defaults):
     return {
+        probatio.Required("zone", default=defaults.get("zone", "full")): choices(
+            list(ZONES)
+        ),
         probatio.Required("baseline", default=defaults.get("baseline", "2")): choices(
             ["1", "2"]
         ),
@@ -53,7 +57,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_create_entry(
                 title="Camera Intelligence",
                 data={"camera": CAMERA},
-                options={key: user_input[key] for key in ("baseline", "motion")},
+                options={
+                    key: user_input[key] for key in ("baseline", "motion", "zone")
+                },
             )
         return self.async_show_form(
             step_id="user",

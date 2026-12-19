@@ -18,12 +18,20 @@ COMPONENT = pi_bench.DEV.parent / "custom_components" / "camera_intelligence"
 REPLY_SIZE = worker.NANO_REPLY.size + scene_wire.SIZE
 
 
-def core_command(socket, scripted, disconnect, seconds, *, scenes=False):
+def core_command(
+    socket, scripted, disconnect, seconds, *, scenes=False, visits=False, visit_hz=2
+):
     source = "import pathlib, sys\nsys.path[:0] = ['/tmp','/config']\n"
     files = {
         "/tmp/" + name: pi_bench.DEV / name
         for name in ("smoke.py", "worker.py", "benchmark.py", "scene_wire.py")
     }
+    if visit_hz not in (1, 2) or (not visits and visit_hz != 2):
+        raise ValueError("Invalid visit rate")
+    if visits:
+        if not scenes:
+            raise ValueError("Visit replay requires scene mode")
+        files["/tmp/visits.py"] = pi_bench.DEV / "visits.py"
     if scenes:
         if scripted or disconnect or seconds:
             raise ValueError("Use a real worker and the fixed evaluation schedule")
@@ -37,9 +45,8 @@ def core_command(socket, scripted, disconnect, seconds, *, scenes=False):
         files["/config/" + path.relative_to(pi_bench.DEV.parent).as_posix()] = path
     for location, path in files.items():
         source += f"p = pathlib.Path({location!r})\np.parent.mkdir(parents=True, exist_ok=True)\np.write_text({path.read_text()!r})\n"
-    source += (
-        f"SCRIPTED, DISCONNECT, SECONDS = {scripted!r}, {disconnect!r}, {seconds!r}\n"
-    )
+    source += f"SCRIPTED, DISCONNECT, SECONDS, VISITS = {scripted!r}, {disconnect!r}, {seconds!r}, {visits!r}\n"
+    source += f"VISIT_HZ = {visit_hz!r}\n"
     return [
         *dev_ha.command(socket)[:-1],
         "-c",
@@ -53,8 +60,9 @@ def core_command(socket, scripted, disconnect, seconds, *, scenes=False):
 class Relay:
     """Bridge one stream to a verified Pi process, resetting only its sequence on restart."""
 
-    def __init__(self, target, disconnect, *, scenes=False):
+    def __init__(self, target, disconnect, *, scenes=False, visits=False):
         self.scenes = scenes
+        self.visits = visits
         self.target = target
         self.disconnect = disconnect
         self.stack = ExitStack()
@@ -70,13 +78,18 @@ class Relay:
             self.payload,
             scenes=self.scenes,
             multi=True,
+            visits=self.visits,
         )
         self.starts += 1
         self.number = 0
 
     def exchange(self, sequence, frame):
         if self.scenes:
-            fixture = scene_wire.identify(frame)
+            fixture = (
+                scene_wire.identify_visit(frame)
+                if self.visits
+                else scene_wire.identify(frame)
+            )
             if not self.target or self.peer is None:
                 raise ValueError("Paired worker required")
             pi_bench.upload(
@@ -136,11 +149,19 @@ class Relay:
             return bytes(REPLY_SIZE)
 
 
-def run(target=None, disconnect=False, seconds=0, *, scenes=False):
+def run(
+    target=None, disconnect=False, seconds=0, *, scenes=False, visits=False, visit_hz=2
+):
     command = core_command(
-        pi_bench.local_socket(), target is None, disconnect, seconds, scenes=scenes
+        pi_bench.local_socket(),
+        target is None,
+        disconnect,
+        seconds,
+        scenes=scenes,
+        visits=visits,
+        visit_hz=visit_hz,
     )
-    relay = Relay(target, disconnect, scenes=scenes)
+    relay = Relay(target, disconnect, scenes=scenes, visits=visits)
     with relay.stack, ExitStack() as stack:
         if target:
             relay.start()
@@ -193,14 +214,25 @@ if __name__ == "__main__":
         default=0,
         help="Additional steady sampling after the scenario",
     )
-    parser.add_argument(
+    replay = parser.add_mutually_exclusive_group()
+    replay.add_argument(
+        "--visits",
+        nargs="?",
+        type=int,
+        choices=(1, 2),
+        const=2,
+        help="Time annotated zone visits at 1 or 2 Hz (default 2)",
+    )
+    replay.add_argument(
         "--scenes",
         action="store_true",
         help="Measure annotated scene accuracy on the Pi",
     )
     args = parser.parse_args()
-    if args.scenes and (not args.pi or args.disconnect or args.seconds):
-        sys.exit("Use --pi --scenes without other options")
+    if (args.scenes or args.visits) and (
+        not args.pi or args.disconnect or args.seconds
+    ):
+        sys.exit("Use --pi with either --scenes or --visits and no other options")
     if not 0 <= args.seconds <= 3600:
         sys.exit("Select 0 to 3600 seconds")
     target = None
@@ -215,7 +247,15 @@ if __name__ == "__main__":
     try:
         print(
             json.dumps(
-                run(target, args.disconnect, args.seconds, scenes=args.scenes), indent=2
+                run(
+                    target,
+                    args.disconnect,
+                    args.seconds,
+                    scenes=args.scenes or bool(args.visits),
+                    visits=bool(args.visits),
+                    visit_hz=args.visits or 2,
+                ),
+                indent=2,
             )
         )
     except (OSError, EOFError, RuntimeError, ValueError, subprocess.SubprocessError):

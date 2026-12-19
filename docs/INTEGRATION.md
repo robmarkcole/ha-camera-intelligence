@@ -26,6 +26,7 @@ The launcher places the reviewed component in the container's temporary config a
 
 | Setting | Values | Default |
 | --- | --- | --- |
+| Alert zone | Full, left, center or right | Full |
 | Baseline samples per second | 1 or 2 | 2 |
 | Motion samples per second | Off, 2 or 4 | 4 |
 
@@ -35,12 +36,20 @@ The supervisor launches the selected worker over fresh verified SSH, with forwar
 
 The [annotated scene evaluation](SCENES.md) is a separate opt-in run. It uses its own pinned 720p fixtures and checks the same observation payload against annotations. It cannot be combined with scripted or disconnect modes.
 
+## Alert zones
+
+Select one full-height strip in the setup or options form. Membership uses the horizontal midpoint of each normalized box. Left covers x below 0.5, right starts at 0.5 and center includes x from 0.25 up to but excluding 0.75. A box overlapping the edge counts only if its midpoint is inside. This first version has no polygon editor or simultaneous zones.
+
+An observation still contains every qualifying object. Each has an `in_zone` flag. Both bus events include the selected `zone`. The detection event and HA arrival entities use only in-zone objects for count and best score. An outside object can therefore enter and trigger an alert even if it was visible earlier.
+
+For a selected strip, one in-zone sample triggers an arrival. Rearming requires consecutive valid misses spanning at least one second from the first miss to the latest. At steady cadence this takes two misses at 1 Hz or three at 2 Hz. A positive sample or an outage resets this absence timer. There is a two-second minimum between triggering snapshot requests per class. If a class returns during cooldown and stays visible, the next eligible in-zone observation triggers the alert. A visit entirely inside cooldown can be missed. Reloading resets both presence and cooldown. See the [timed visit replay](VISITS.md).
+
 ## Automation and diagnostics
 
 | Surface | Meaning |
 | --- | --- |
 | `camera_intelligence_observation` | One bus event per valid frame, including empty results. Contains `objects`, `counts`, `label`, `score`, `synthetic` and `latency_ms`. |
-| `camera_intelligence_detection` | One bus event per newly present class. Contains that class’s `label`, best `score`, `count`, matching `objects`, `synthetic` and `latency_ms`. |
+| `camera_intelligence_detection` | One bus event per eligible class arrival in the selected zone. Contains that class’s `label`, best `score`, `count`, matching `objects`, `synthetic` and `latency_ms`. |
 | `event.camera_intelligence_arrival` | Combined event entity. Shows the last arrival when both classes fire. |
 | `event.camera_intelligence_person_arrival` | Person arrivals with count and best score. |
 | `event.camera_intelligence_vehicle_arrival` | Vehicle arrivals with count and best score. |
@@ -49,7 +58,7 @@ The [annotated scene evaluation](SCENES.md) is a separate opt-in run. It uses it
 
 Each object has a `label`, `score` and `box` in normalized [left, top, right, bottom] coordinates from the top left. The observation retains the highest scoring target in the original top-level fields for compatibility. Use `counts.person` and `counts.vehicle` or the full object list for simultaneous targets. An empty frame has label `none`, zero counts and an empty list. A malformed object invalidates the whole observation.
 
-Two people and a car on the first frame produce one observation, one person arrival with count two and one vehicle arrival with count one. Arrival events fire in person then vehicle order. Each class rearms after two valid frames missing that class, even if the other remains present. A change in count or highest score alone produces no new arrival. Timeouts and disconnects do not advance the miss counters. This policy does not track individual identities or confirm visits.
+In the default full-frame mode, two people and a car on the first frame produce one observation, one person arrival with count two and one vehicle arrival with count one. Arrival events fire in person then vehicle order. In this mode each class rearms after two valid frames missing that class, with no cooldown. A change in count or highest score alone produces no new arrival. Timeouts and disconnects do not advance the miss counters. A visit is class presence in a zone. The integration does not track individual identities.
 
 The entry diagnostics and latency attributes contain counters, current target rate, queue delay, last inference time and total latency. They exclude pixels, addresses, IDs and credentials. A reload starts new counters.
 

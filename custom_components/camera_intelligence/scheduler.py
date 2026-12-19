@@ -6,6 +6,16 @@ from time import monotonic
 
 MAX_AGE = 2.0
 LABELS = ("person", "vehicle")
+ZONES = {"full": (0, 1), "left": (0, 0.5), "center": (0.25, 0.75), "right": (0.5, 1)}
+ABSENCE_SECONDS = 1.0
+COOLDOWN = 2.0
+
+
+def in_zone(box, zone):
+    """Use the horizontal midpoint of the box for full-height zones."""
+    left, right = ZONES[zone]
+    x = (box[0] + box[2]) / 2
+    return left <= x < right or x == right == 1
 
 
 def validate(result):
@@ -36,7 +46,13 @@ def validate(result):
 
 
 class Scheduler:
-    def __init__(self, capture, infer, notify, baseline, motion, clock=monotonic):
+    def __init__(
+        self, capture, infer, notify, baseline, motion, clock=monotonic, *, zone="full"
+    ):
+        if zone not in ZONES:
+            raise ValueError("Unknown alert zone")
+        self.zone = zone
+        self.cooldown_until = {}
         self.capture = capture
         self.infer = infer
         self.notify = notify
@@ -99,7 +115,9 @@ class Scheduler:
             self.frames.get_nowait()
             self.frames.task_done()
             self.expired += 1
-        # An outage never establishes absence.
+        # An outage never establishes absence. Restart any timed grace period.
+        if self.zone != "full":
+            self.active = dict.fromkeys(self.active)
         self.notify(None, ())
 
     async def produce(self):
@@ -120,6 +138,27 @@ class Scheduler:
                 await asyncio.wait_for(self.changed.wait(), max(0, delay))
             except TimeoutError:
                 pass
+
+    def arrivals(self, objects, start):
+        """Advance only on valid samples. Keep the original full-frame policy."""
+        present = {kind for kind, _, box in objects if in_zone(box, self.zone)}
+        arrivals = []
+        for kind in LABELS:
+            if kind in present:
+                if kind not in self.active:
+                    if start < self.cooldown_until.get(kind, 0):
+                        continue
+                    arrivals.append(kind)
+                    if self.zone != "full":
+                        self.cooldown_until[kind] = start + COOLDOWN
+                self.active[kind] = None
+            elif kind in self.active:
+                first_miss = self.active[kind]
+                if first_miss is None:
+                    self.active[kind] = start
+                elif self.zone == "full" or start - first_miss >= ABSENCE_SECONDS:
+                    del self.active[kind]
+        return tuple(arrivals)
 
     async def consume(self):
         while True:
@@ -150,20 +189,7 @@ class Scheduler:
                 self.latency_ms = round(elapsed * 1000, 2)
                 self.queue_ms = round((now - queued) * 1000, 2)
                 self.inference_ms = round(inference_ms, 2)
-                present = {kind for kind, _, _ in objects}
-                arrivals = tuple(
-                    kind
-                    for kind in LABELS
-                    if kind in present and kind not in self.active
-                )
-                # One miss per absent class per successful frame, regardless of box count.
-                self.active = {
-                    kind: misses + 1
-                    for kind, misses in self.active.items()
-                    if kind not in present and misses < 1
-                }
-                self.active.update(dict.fromkeys(present, 0))
-                self.notify((label, score, objects), arrivals)
+                self.notify((label, score, objects), self.arrivals(objects, start))
             finally:
                 self.frames.task_done()
 

@@ -225,7 +225,7 @@ def street(rng):
     return image.filter(ImageFilter.GaussianBlur(1.5))
 
 
-def render(index):
+def render(index, *, positions=None):
     if not 0 <= index < COUNT:
         raise ValueError("Unknown scene")
     group, content = divmod(index, 4)
@@ -236,6 +236,8 @@ def render(index):
     car_x = rng.randint(760, 936)
     if group % 2:
         person_x, car_x = SIZE[0] - person_x, SIZE[0] - car_x
+    if positions is not None:
+        person_x, car_x = positions
     bottom = (657, 571, 505, 470)[scale]
     truth = []
     for bit, label, cx, height, draw in (

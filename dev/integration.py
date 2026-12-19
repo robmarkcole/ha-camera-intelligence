@@ -184,7 +184,7 @@ async def exercise(hass, entity, reader, scripted, disconnect, seconds):
     options = await entries.options.async_init(entry.entry_id)
     assert options["type"] == "form"
     await entries.options.async_configure(
-        options["flow_id"], {"baseline": "1", "motion": "off"}
+        options["flow_id"], {"baseline": "1", "motion": "off", "zone": "right"}
     )
     await until(
         lambda: (
@@ -196,7 +196,7 @@ async def exercise(hass, entity, reader, scripted, disconnect, seconds):
     updated = entry.runtime_data
     hass.states.async_set(MOTION, "on")
     await until(lambda: updated.completed >= 2)
-    assert updated.rate == 1
+    assert updated.rate == 1 and updated.zone == "right"
     unloaded = await entries.async_unload(entry.entry_id)
     assert unloaded
     assert updated.task.done()

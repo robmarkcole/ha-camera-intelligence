@@ -42,6 +42,10 @@ For a verified lab Pi with [the reviewed artifact directory](docs/NANO_LAB.md#re
 
 Run `python3 -B -m tools.ha_lab --pi --scenes` in the [reviewed Pi lab](docs/NANO_LAB.md#reproduce). The [64-scene evaluation](docs/SCENES.md) measures object precision, recall and latency through the native HA event bus. It verifies every box delivered to HA and checks person and vehicle arrivals independently. Multi-object observations raised class recall in HA from 68.8% to 85.9% on these generated scenes. The scenes and COCO annotations can be regenerated locally without a Pi.
 
+## Measure zone alerts
+
+Run `python3 -B -m tools.ha_lab --pi --visits` to replay 20 annotated person and vehicle visits in disposable Core. The [visit benchmark](docs/VISITS.md) measures from the synthetic zone crossing through sampling and inference to the HA alert callback. It reports missed visits, duplicate alerts and false alerts separately.
+
 ## Measure the Pi round trip
 
 See [the Pi lab protocol and measured results](docs/PI_LAB.md). The optional lab runs the worker in a separate network namespace over a fresh, verified SSH connection. HA stays offline. Both sides accept only the six generated JPEGs. The benchmark measures snapshot request to matching HA event, including the full image transfer.

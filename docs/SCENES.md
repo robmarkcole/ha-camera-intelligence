@@ -73,6 +73,6 @@ The scheduler starts the monotonic HA clock before snapshot retrieval. The bus c
 
 Median inference took 261.84 ms before and 262.06 and 261.94 ms after. End-to-end medians were within 3 ms of one another. The tail varied across runs and the arrival samples differ. These measurements do not establish a speedup.
 
-## Limits and next test
+## Limits and visit testing
 
-These are stylized stills with one adult figure and one vehicle at most. A separate [scripted integration test](INTEGRATION.md) exercises multiple people in one frame. Neither test establishes household accuracy, tracking, real visit recall or false alerts per camera-day. Replay timed sequences with annotated entries, brief occlusions, departures, overlapping classes and outages to measure missed visits and duplicate alerts.
+These are stylized stills with one adult figure and one vehicle at most. A separate [scripted integration test](INTEGRATION.md) exercises multiple people in one frame. Neither test establishes household accuracy, tracking, real visit recall or false alerts per camera-day. The [timed visit replay](VISITS.md) covers annotated entries, brief occlusions, departures and overlapping classes. Worker outages are tested separately.
