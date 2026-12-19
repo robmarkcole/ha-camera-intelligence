@@ -33,24 +33,30 @@ An on transition of the synthetic motion sensor wakes sampling immediately when 
 
 The supervisor launches the selected worker over fresh verified SSH, with forwarding disabled. The Pi remains in an isolated network namespace and receives only the pinned artifacts and generated frames. Requests are correlated across worker restarts. This lab pairing depends on the operator's existing verified SSH trust. Product enrollment and key revocation remain separate work.
 
-The [annotated scene evaluation](SCENES.md) is a separate opt-in run. It uses its own pinned 720p fixtures and adds box measurements alongside the normal single-label observation. It cannot be combined with scripted or disconnect modes.
+The [annotated scene evaluation](SCENES.md) is a separate opt-in run. It uses its own pinned 720p fixtures and checks the same observation payload against annotations. It cannot be combined with scripted or disconnect modes.
 
 ## Automation and diagnostics
 
 | Surface | Meaning |
 | --- | --- |
-| `camera_intelligence_observation` | Bus event for each valid observation. Label, score, synthetic flag and latency only. |
-| `camera_intelligence_detection` | Bus event on an initial or rearmed person or vehicle observation. |
-| `event.camera_intelligence_arrival` | HA event entity with person and vehicle event types. |
+| `camera_intelligence_observation` | One bus event per valid frame, including empty results. Contains `objects`, `counts`, `label`, `score`, `synthetic` and `latency_ms`. |
+| `camera_intelligence_detection` | One bus event per newly present class. Contains that class’s `label`, best `score`, `count`, matching `objects`, `synthetic` and `latency_ms`. |
+| `event.camera_intelligence_arrival` | Combined event entity. Shows the last arrival when both classes fire. |
+| `event.camera_intelligence_person_arrival` | Person arrivals with count and best score. |
+| `event.camera_intelligence_vehicle_arrival` | Vehicle arrivals with count and best score. |
 | `binary_sensor.camera_intelligence_connected` | Online after a valid result. Off on failure. |
 | `sensor.camera_intelligence_latency` | Milliseconds from snapshot request to validated result, including queue time. Unavailable on failure. |
 
-Two consecutive successful misses rearm a label. Timeouts and disconnects do not clear it. The detector presently returns only the highest scoring target. This rule does not track individual objects or resolve simultaneous targets. The entry diagnostics and latency attributes contain counters, current target rate, queue delay, last inference time and total latency. They exclude pixels, addresses, IDs and credentials. A reload starts new counters.
+Each object has a `label`, `score` and `box` in normalized [left, top, right, bottom] coordinates from the top left. The observation retains the highest scoring target in the original top-level fields for compatibility. Use `counts.person` and `counts.vehicle` or the full object list for simultaneous targets. An empty frame has label `none`, zero counts and an empty list. A malformed object invalidates the whole observation.
+
+Two people and a car on the first frame produce one observation, one person arrival with count two and one vehicle arrival with count one. Arrival events fire in person then vehicle order. Each class rearms after two valid frames missing that class, even if the other remains present. A change in count or highest score alone produces no new arrival. Timeouts and disconnects do not advance the miss counters. This policy does not track individual identities or confirm visits.
+
+The entry diagnostics and latency attributes contain counters, current target rate, queue delay, last inference time and total latency. They exclude pixels, addresses, IDs and credentials. A reload starts new counters.
 
 The scenario checks camera setup, baseline sampling, motion overload, return to baseline, options reload to one sample per second with motion disabled, then unload and absence of further events. `--seconds` adds steady sampling after the motion burst. The scripted path also checks duplicate suppression and both event classes. Scripted timings say nothing about model speed.
 
 ## Verification
 
-A 30-second steady interval at two samples per second produced 59 observations, zero waiting-frame replacements and a median snapshot-to-result latency of 316.72 ms (p95 398.02 ms). The run used a single warm Nano INT8 worker. Four waiting frames were replaced during the surrounding scenario, including the four-per-second burst. No timeout or error occurred. These timings stop immediately before event publication. The [standalone benchmark](NANO_LAB.md) measures through the HA listener.
+Before the multi-object change, a 30-second steady interval at two samples per second produced 59 observations, zero waiting-frame replacements and a median snapshot-to-result latency of 316.72 ms (p95 398.02 ms). The run used a single warm Nano INT8 worker. Four waiting frames were replaced during the surrounding scenario, including the four-per-second burst. No timeout or error occurred. These timings stop immediately before event publication. The [standalone benchmark](NANO_LAB.md) measures through the HA listener.
 
-A separate forced-disconnect run recovered with two worker starts and 27 valid observations. Before options reload, diagnostics showed three failed exchanges (including one timeout) during the fault and reconnect, two discarded frames and seven replacements. No positive detections occurred on the abstract Pi inputs. The scripted run produced seven arrival events and verified both labels. Real-world accuracy is unmeasured.
+The updated integration recovered from a forced Pi worker disconnect with two worker starts and 27 valid observations. Before options reload, diagnostics showed three failed exchanges (including one timeout) during the fault and reconnect, two discarded frames and eight replacements. No positive detections occurred on the abstract Pi inputs. The updated scripted regression verified two people and a vehicle together, independent rearming, per-class event entities and disconnect recovery. See [the paired scene results](SCENES.md) for current snapshot-to-bus latency. Real-world accuracy is unmeasured.

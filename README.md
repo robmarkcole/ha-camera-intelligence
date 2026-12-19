@@ -40,7 +40,7 @@ For a verified lab Pi with [the reviewed artifact directory](docs/NANO_LAB.md#re
 
 ## Evaluate annotated synthetic scenes
 
-Run `python3 -B -m tools.ha_lab --pi --scenes` in the [reviewed Pi lab](docs/NANO_LAB.md#reproduce). The [64-scene evaluation](docs/SCENES.md) measures object precision, recall and latency through the native HA event bus. It also compares all detected boxes with the single class published by HA. The scenes and COCO annotations can be regenerated locally without a Pi.
+Run `python3 -B -m tools.ha_lab --pi --scenes` in the [reviewed Pi lab](docs/NANO_LAB.md#reproduce). The [64-scene evaluation](docs/SCENES.md) measures object precision, recall and latency through the native HA event bus. It verifies every box delivered to HA and checks person and vehicle arrivals independently. Multi-object observations raised class recall in HA from 68.8% to 85.9% on these generated scenes. The scenes and COCO annotations can be regenerated locally without a Pi.
 
 ## Measure the Pi round trip
 

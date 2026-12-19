@@ -64,17 +64,12 @@ class Evaluation:
     async def infer(self, image):
         self.sequence += 1
         index = await self.hass.async_add_executor_job(send, self.sequence, image)
-        packet = await self.reader.readexactly(worker.NANO_REPLY.size)
-        predictions = scene_wire.unpack(await self.reader.readexactly(scene_wire.SIZE))
-        label, _, _, _, stages, score = worker.nano_response(
-            packet, self.sequence, index, scenes=True
+        packet = await self.reader.readexactly(worker.NANO_REPLY.size + scene_wire.SIZE)
+        label, score, stages, predictions = worker.object_response(
+            packet, self.sequence, index, scene_wire, scenes=True
         )
-        if (label == "none") != (not predictions) or (
-            predictions and abs(predictions[0][1] - score) > 1e-5
-        ):
-            raise ValueError("Inconsistent result")
         self.replies.append((index, predictions, label, stages))
-        return label, score, stages["inference"] / 1_000_000
+        return label, score, stages["inference"] / 1_000_000, predictions
 
 
 async def measure(hass, entity, reader):
@@ -87,17 +82,28 @@ async def measure(hass, entity, reader):
     session = hass.data[LAB] = Evaluation(hass, entity, reader)
     records = []
     arrivals = []
+    events = [[] for _ in order]
     done = asyncio.get_running_loop().create_future()
 
     @callback
     def observed(event):
         end = monotonic()
         index, detections, label, stages = session.replies.popleft()
+        reported = [
+            (obj["label"], obj["score"], tuple(obj["box"]))
+            for obj in event.data["objects"]
+        ]
+        counts = {
+            kind: sum(obj[0] == kind for obj in reported) for kind in metrics.LABELS
+        }
+        if reported != detections or counts != event.data["counts"]:
+            done.set_exception(ValueError("Mismatched observation objects"))
+            return
         records.append(
             (
                 index,
                 detections,
-                event.data["label"],
+                {kind for kind, _, _ in reported},
                 stages,
                 1000 * (end - entry.runtime_data.last_started),
             )
@@ -111,6 +117,7 @@ async def measure(hass, entity, reader):
     @callback
     def arrived(event):
         end = monotonic()
+        events[session.sequence - 1].append(event.data["label"])
         if session.sequence > 1:
             arrivals.append(1000 * (end - entry.runtime_data.last_started))
 
@@ -144,14 +151,22 @@ async def measure(hass, entity, reader):
         await entries.async_unload(entry.entry_id)
     if [row[0] for row in records] != order:
         raise ValueError("Incomplete replay")
+    for i, (_, _, present, _, _) in enumerate(records):
+        recent = set().union(*(row[2] for row in records[max(0, i - 2) : i]))
+        expected = present - recent
+        if len(events[i]) != len(expected) or set(events[i]) != expected:
+            raise ValueError("Missing or duplicate class arrival")
     first = records.pop(0)
     report = metrics.score_frames(
-        (truth[i], boxes, label) for i, boxes, label, _, _ in records
+        (truth[i], boxes, present) for i, boxes, present, _, _ in records
     )
     report.update(
         {
             "frames": len(records),
             "arrival_events": len(arrivals),
+            "arrivals_by_class": {
+                kind: sum(kind in row for row in events[1:]) for kind in metrics.LABELS
+            },
             "arrival_latency": metrics.timing(arrivals) if arrivals else None,
             "cold_ms": round(first[-1], 2),
             "end_to_end": metrics.timing([r[-1] for r in records]),

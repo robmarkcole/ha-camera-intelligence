@@ -46,8 +46,8 @@ class ScoringTests(unittest.TestCase):
         ]
         report = metrics.score_frames(
             [
-                (annotation, predictions, "person"),
-                ({**annotation, "objects": []}, predictions[:1], "person"),
+                (annotation, predictions, {"person"}),
+                ({**annotation, "objects": []}, predictions[:1], {"person"}),
             ]
         )
         self.assertEqual(report["mixed_exact"], 1)
@@ -57,6 +57,12 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(report["native_class_set_exact"], 0)
         self.assertEqual(report["native_presence"]["vehicle"]["fn"], 1)
         self.assertIsNone(report["native_presence"]["vehicle"]["precision"])
+
+        self.assertEqual(report["native_mixed_exact"], 0)
+        full = metrics.score_frames([(annotation, predictions, {"person", "vehicle"})])
+        self.assertEqual(full["native_mixed_exact"], 1)
+        self.assertEqual(full["native_all"]["tp"], 2)
+        self.assertEqual(full["native_class_set_exact"], 1)
 
     def test_nearest_rank(self):
         self.assertEqual(
@@ -109,13 +115,43 @@ class SceneProtocolTests(unittest.TestCase):
             return 1, 0.75, (1, 1, 1, 1), [(1, 0.75, box)]
 
         with patch.object(scene_wire, "HASHES", (hashlib.sha256(image).hexdigest(),)):
-            worker.serve(stream, out, detect, scene_wire)
+            worker.serve(stream, out, detect, scene_wire, scenes=True)
         out.seek(len(worker.READY))
         reply = out.read(worker.NANO_REPLY.size)
         self.assertEqual(worker.nano_response(reply, 1, 0, scenes=True)[0], "vehicle")
         with self.assertRaises(ValueError):
             worker.nano_response(reply, 1, 0)
         self.assertEqual(scene_wire.unpack(out.read()), [("vehicle", 0.75, box)])
+
+    def test_top_label_must_match_a_highest_scoring_object(self):
+        header = worker.NANO_REPLY.pack(1, 2, 0, 10, 1, 1, 1, 1, 1, 1, 1, 0.75)
+        box = (0, 0, 1, 1)
+        tied = [(1, 0.75, box), (0, 0.75, box)]
+        label, _, _, objects = worker.object_response(
+            header + scene_wire.pack(tied), 1, 2, scene_wire
+        )
+        self.assertEqual(label, "person")
+        self.assertEqual(len(objects), 2)
+        for payload in (
+            b"",
+            scene_wire.pack([]),
+            scene_wire.pack(tied[:1]),
+            scene_wire.pack([*tied, (1, 0.875, box)]),
+            scene_wire.pack([*tied, (0, 0.625, (0, 1, 1, 0))]),
+        ):
+            with self.assertRaises(ValueError):
+                worker.object_response(header + payload, 1, 2, scene_wire)
+
+    def test_multi_object_mode_keeps_the_normal_fixture_gate(self):
+        with self.assertRaises(ValueError):
+            pi_bench.worker_command("fixture", None, multi=True)
+        frame = b"generated marker"
+        stream = io.BytesIO(worker.REQUEST.pack(1, len(frame)) + frame)
+        with (
+            patch.object(worker, "identify", return_value=0),
+            self.assertRaises(ValueError),
+        ):
+            worker.serve(stream, io.BytesIO(), self.fail, scene_wire)
 
     def test_malformed_data_rejected(self):
         self.assertEqual(scene_wire.unpack(scene_wire.pack([])), [])

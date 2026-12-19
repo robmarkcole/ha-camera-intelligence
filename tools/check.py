@@ -83,6 +83,7 @@ def check_components():
                     {
                         "homeassistant",
                         "benchmark",
+                        "scene_wire",
                         "smoke",
                         "worker",
                         "custom_components",

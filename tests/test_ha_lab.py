@@ -5,7 +5,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from dev import worker
+from dev import scene_wire, worker
 from tools import ha_lab, pi_bench, privacy
 
 
@@ -62,7 +62,7 @@ class LabBoundaryTests(unittest.TestCase):
             reply = relay.exchange(5, b"fixture")
         restart.assert_called_once()
         with self.assertRaises(ValueError):
-            worker.nano_response(reply, 5, 2)
+            worker.object_response(reply, 5, 2, scene_wire)
 
     @patch("tools.ha_lab.pi_bench.worker_payload", return_value=b"")
     @patch("tools.ha_lab.worker.identify", return_value=2)
@@ -74,10 +74,10 @@ class LabBoundaryTests(unittest.TestCase):
         relay.number = 0
         read.return_value = worker.NANO_REPLY.pack(
             1, 2, 0, 10, 1, 1, 1, 1, 1, 1, 1, 0.9
-        )
+        ) + scene_wire.pack([(0, 0.9, (0, 0, 1, 1))])
         reply = relay.exchange(10, b"fixture")
-        self.assertEqual(worker.nano_response(reply, 10, 2)[0], "person")
+        self.assertEqual(worker.object_response(reply, 10, 2, scene_wire)[0], "person")
         stale = relay.exchange(11, b"fixture")
         with self.assertRaises(ValueError):
-            worker.nano_response(stale, 11, 2)
+            worker.object_response(stale, 11, 2, scene_wire)
         self.assertIsNone(relay.peer)

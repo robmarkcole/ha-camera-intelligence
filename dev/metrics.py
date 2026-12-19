@@ -52,10 +52,10 @@ def report(counts):
 def score_frames(rows):
     totals = {label: Counter() for label in LABELS}
     native = {label: Counter() for label in LABELS}
-    mixed = both = 0
+    mixed = both = native_mixed = 0
     breakdown = {}
     exact = empty = false_alarms = native_exact = 0
-    for annotation, predictions, label in rows:
+    for annotation, predictions, reported in rows:
         objects = [
             (kind, (x1 / 1280, y1 / 720, x2 / 1280, y2 / 720))
             for kind, (x1, y1, x2, y2) in annotation["objects"]
@@ -66,18 +66,19 @@ def score_frames(rows):
         for kind in LABELS:
             totals[kind].update(counts[kind])
             if kind in actual:
-                native[kind]["tp" if label == kind else "fn"] += 1
-            elif label == kind:
+                native[kind]["tp" if kind in reported else "fn"] += 1
+            elif kind in reported:
                 native[kind]["fp"] += 1
         if len(actual) == 2:
             mixed += 1
-            both += total["tp"] == 2 and total["fp"] == 0
+            both += not (total["fn"] or total["fp"])
+            native_mixed += reported == actual
         for key in ("scale", "condition"):
             breakdown.setdefault(annotation[key], Counter()).update(total)
         exact += not (total["fp"] or total["fn"])
         empty += not objects
         false_alarms += bool(not objects and predictions)
-        native_exact += ({label} if label != "none" else set()) == actual
+        native_exact += reported == actual
     return {
         "all": report(sum(totals.values(), Counter())),
         "classes": {k: report(v) for k, v in totals.items()},
@@ -87,6 +88,8 @@ def score_frames(rows):
         "empty_false_alarms": false_alarms,
         "mixed_frames": mixed,
         "mixed_exact": both,
+        "native_mixed_exact": native_mixed,
+        "native_all": report(sum(native.values(), Counter())),
         "native_presence": {k: report(v) for k, v in native.items()},
         "native_class_set_exact": native_exact,
     }

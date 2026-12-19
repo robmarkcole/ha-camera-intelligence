@@ -13,6 +13,7 @@ if sys.argv != ["-c"] or "__file__" in globals():
 from homeassistant.config_entries import ConfigEntryState, SOURCE_USER
 from homeassistant.core import callback
 
+import scene_wire
 import worker
 from benchmark import make_jpeg
 from smoke import SyntheticCamera, run_core
@@ -63,7 +64,7 @@ class Session:
     async def infer(self, image):
         if self.waiting:
             # The previous call was cancelled. Drain its reply without publishing it.
-            await self.reader.readexactly(worker.NANO_REPLY.size)
+            await self.reader.readexactly(worker.NANO_REPLY.size + scene_wire.SIZE)
             self.waiting = False
             raise RuntimeError("Discarded late result")
         packet, fixture = await self.hass.async_add_executor_job(
@@ -72,12 +73,12 @@ class Session:
         self.sequence += 1
         self.waiting = True
         await self.hass.async_add_executor_job(send, packet)
-        reply = await self.reader.readexactly(worker.NANO_REPLY.size)
+        reply = await self.reader.readexactly(worker.NANO_REPLY.size + scene_wire.SIZE)
         self.waiting = False
-        label, _, _, _, stages, score = worker.nano_response(
-            reply, self.sequence, fixture
+        label, score, stages, objects = worker.object_response(
+            reply, self.sequence, fixture, scene_wire
         )
-        return label, score, stages["inference"] / 1_000_000
+        return label, score, stages["inference"] / 1_000_000, objects
 
 
 async def until(predicate, timeout=20):
@@ -100,14 +101,17 @@ async def exercise(hass, entity, reader, scripted, disconnect, seconds):
     assert denied["type"] == "abort" and denied["reason"] == "lab_required"
     hass.data[LAB] = Session(hass, entity, reader)
     observations, detections = [], []
+    initial = []
 
     @callback
     def observe(event):
+        if not observations:
+            initial.append(event.data)
         observations.append(event.data["latency_ms"])
 
     @callback
     def detect(event):
-        detections.append(event.data["label"])
+        detections.append(event.data)
 
     remove_observer = hass.bus.async_listen(OBSERVATION, observe)
     remove_detector = hass.bus.async_listen(DETECTION, detect)
@@ -129,8 +133,21 @@ async def exercise(hass, entity, reader, scripted, disconnect, seconds):
     assert hass.states.get(LATENCY).attributes["target_hz"] == 2
     assert hass.states.get(ARRIVAL) is not None
     if scripted:
-        assert detections == ["person", "vehicle"]
-        assert hass.states.get(ARRIVAL).attributes["event_type"] == "vehicle"
+        assert initial[0]["counts"] == {"person": 2, "vehicle": 1}
+        assert [d["label"] for d in detections] == ["person", "vehicle", "person"]
+        assert [d["count"] for d in detections] == [2, 1, 1]
+        for d in detections:
+            assert len(d["objects"]) == d["count"]
+            assert all(obj["label"] == d["label"] for obj in d["objects"])
+        assert (
+            detections[0]["objects"] + detections[1]["objects"] == initial[0]["objects"]
+        )
+        assert hass.states.get(ARRIVAL).attributes["event_type"] == "person"
+        for kind, score in (("person", 0.9), ("vehicle", 0.7)):
+            state = hass.states.get(f"event.camera_intelligence_{kind}_arrival")
+            assert state.attributes["event_type"] == kind
+            assert state.attributes["score"] == score
+            assert state.attributes["count"] == 1
     baseline = observations[1:6]
     if disconnect:
         await until(lambda: hass.states.is_state(CONNECTED, "off"))

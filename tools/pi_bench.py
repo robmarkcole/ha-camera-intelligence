@@ -19,14 +19,14 @@ from tools import dev_ha
 DEV = Path(__file__).resolve().parents[1] / "dev"
 
 
-def worker_command(target, mode=None, *, scenes=False):
+def worker_command(target, mode=None, *, scenes=False, multi=False):
     if not re.fullmatch(
         r"(?:[a-zA-Z0-9_][\w.-]*@)?[a-zA-Z0-9][\w.-]*", target, re.ASCII
     ):
         raise ValueError("Invalid SSH destination")
     source = (DEV / "worker.py").read_text()
-    if scenes and mode != "int8":
-        raise ValueError("Scene evaluation requires INT8")
+    if (scenes or multi) and mode != "int8":
+        raise ValueError("Multi-object inference requires INT8")
     if mode:
         if mode not in nano.MODELS:
             raise ValueError("Unsupported model")
@@ -38,15 +38,13 @@ def worker_command(target, mode=None, *, scenes=False):
             f"detect, elapsed = nano.load({mode!r})\n"
             "sys.stdout.buffer.write(struct.pack('!Q', elapsed))\n"
         )
-        if scenes:
+        if scenes or multi:
             source += (
                 f"pathlib.Path('/tmp/scene_wire.py').write_text({(DEV / 'scene_wire.py').read_text()!r})\n"
                 "import scene_wire\n"
             )
-        extension = "scene_wire" if scenes else "None"
-        source += (
-            f"worker.serve(sys.stdin.buffer, sys.stdout.buffer, detect, {extension})"
-        )
+        extension = "scene_wire" if scenes or multi else "None"
+        source += f"worker.serve(sys.stdin.buffer, sys.stdout.buffer, detect, {extension}, scenes={scenes!r})"
     remote = [
         "bwrap",
         "--unshare-all",
@@ -162,11 +160,11 @@ def worker_payload(mode):
     return nano.bundle(folder, mode)
 
 
-def connect(stack, target, mode, payload, *, scenes=False):
+def connect(stack, target, mode, payload, *, scenes=False, multi=False):
     start = time.monotonic()
     peer = stack.enter_context(
         subprocess.Popen(
-            worker_command(target, mode, scenes=scenes),
+            worker_command(target, mode, scenes=scenes, multi=multi),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,

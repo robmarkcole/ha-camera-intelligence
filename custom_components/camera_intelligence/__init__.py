@@ -11,7 +11,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event
 
 from .const import CAMERA, DETECTION, LAB, MOTION, OBSERVATION, SIGNAL
-from .scheduler import Scheduler
+from .scheduler import LABELS, Scheduler
 
 PLATFORMS = (Platform.SENSOR, Platform.BINARY_SENSOR, Platform.EVENT)
 
@@ -35,21 +35,42 @@ async def async_setup_entry(hass, entry):
             raise RuntimeError("Synthetic source unavailable") from exc
 
     @callback
-    def publish(result, arrival):
-        event_type = None
-        if result is not None:
-            label, score = result
-            payload = {
+    def publish(result, arrivals):
+        if result is None:
+            async_dispatcher_send(hass, SIGNAL, None)
+            return
+        label, score, detections = result
+        objects = [
+            {"label": kind, "score": confidence, "box": list(box)}
+            for kind, confidence, box in detections
+        ]
+        grouped = {
+            kind: [obj for obj in objects if obj["label"] == kind] for kind in LABELS
+        }
+        common = {"synthetic": True, "latency_ms": runtime.latency_ms}
+        hass.bus.async_fire(
+            OBSERVATION,
+            {
+                **common,
                 "label": label,
                 "score": round(score, 5),
-                "synthetic": True,
-                "latency_ms": runtime.latency_ms,
+                "objects": objects,
+                "counts": {k: len(v) for k, v in grouped.items()},
+            },
+        )
+        if not arrivals:
+            async_dispatcher_send(hass, SIGNAL, None)
+        for kind in arrivals:
+            matches = grouped[kind]
+            payload = {
+                **common,
+                "label": kind,
+                "score": round(max(item["score"] for item in matches), 5),
+                "count": len(matches),
+                "objects": matches,
             }
-            hass.bus.async_fire(OBSERVATION, payload)
-            if arrival:
-                event_type = label
-                hass.bus.async_fire(DETECTION, payload)
-        async_dispatcher_send(hass, SIGNAL, event_type)
+            hass.bus.async_fire(DETECTION, payload)
+            async_dispatcher_send(hass, SIGNAL, payload)
 
     motion = entry.options["motion"]
     runtime = Scheduler(

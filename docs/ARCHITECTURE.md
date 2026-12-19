@@ -14,11 +14,11 @@ The [native HA integration](INTEGRATION.md) owns sampling and detection events. 
 
 1. **Integration** under `custom_components/camera_intelligence`. Use a UI config flow to select an HA camera and an optional motion trigger. HA obtains the image using its camera API and keeps all HA and camera credentials. Do no blocking work on the HA event loop.
 2. **Transport** with authenticated pairing and encryption, explicit peer verification and revocation. Start with a scripted worker in an isolated test network with no route to the household LAN or internet. The current no-network smoke test stays independent. Any Pi lab must be isolated and use dev HA with generated frames only.
-3. **Worker** accepts an ephemeral request ID, deadline and bounded JPEG. Validate payload size and decoded dimensions before costly work. Return only the ID, allowlisted label, score, normalized box and stage durations. Reject malformed fields, non-finite values, stale responses and mismatched IDs. No source URL, filesystem path, camera credentials or durable frame storage.
+3. **Worker** accepts an ephemeral request ID, deadline and bounded JPEG. Validate payload size and decoded dimensions before costly work. Return the ID, bounded detections with allowlisted labels, scores and normalized boxes, and stage durations. Reject malformed fields, non-finite values, stale responses and mismatched IDs. No source URL, filesystem path, camera credentials or durable frame storage.
 4. **Policy** in HA turns observations into visits. Use a configurable zone, confirmation window and absence grace period. Deduplicate before notification and apply cooldown per visit. Expose separate availability. A failed inference or timeout must never imply absence.
 5. **Lifecycle**. Bound work to one request in flight and one replaceable latest frame per camera. Drop superseded work, expire late replies, cap retries with backoff and cancel tasks, listeners and timers on unload. Test reconnect, worker restart and duplicate deliveries.
 
-Keep testing scripted arrivals separately from model performance. The current Pi returns the top target class and score. Spatial rules require a future box contract. Keep decision logic independently testable with a fake clock.
+Keep testing scripted arrivals separately from model performance. The native lab validates up to 300 detections per frame. The [HA adapter](INTEGRATION.md#automation-and-diagnostics) publishes all boxes and handles person and vehicle arrivals independently. The standalone timing experiment retains its compact reply. Keep decision logic independently testable with a fake clock.
 
 ## Timing protocol
 

@@ -15,16 +15,19 @@ from tools import dev_ha, pi_bench
 COMPONENT = pi_bench.DEV.parent / "custom_components" / "camera_intelligence"
 
 
+REPLY_SIZE = worker.NANO_REPLY.size + scene_wire.SIZE
+
+
 def core_command(socket, scripted, disconnect, seconds, *, scenes=False):
     source = "import pathlib, sys\nsys.path[:0] = ['/tmp','/config']\n"
     files = {
         "/tmp/" + name: pi_bench.DEV / name
-        for name in ("smoke.py", "worker.py", "benchmark.py")
+        for name in ("smoke.py", "worker.py", "benchmark.py", "scene_wire.py")
     }
     if scenes:
         if scripted or disconnect or seconds:
             raise ValueError("Use a real worker and the fixed evaluation schedule")
-        for name in ("scenes.py", "metrics.py", "scene_wire.py"):
+        for name in ("scenes.py", "metrics.py"):
             files["/tmp/" + name] = pi_bench.DEV / name
     for path in [
         *COMPONENT.glob("*.py"),
@@ -61,7 +64,12 @@ class Relay:
 
     def start(self):
         self.peer, _, _ = pi_bench.connect(
-            self.stack, self.target, "int8", self.payload, scenes=self.scenes
+            self.stack,
+            self.target,
+            "int8",
+            self.payload,
+            scenes=self.scenes,
+            multi=True,
         )
         self.starts += 1
         self.number = 0
@@ -74,19 +82,23 @@ class Relay:
             pi_bench.upload(
                 self.peer.stdin, worker.REQUEST.pack(sequence, len(frame)) + frame, 2
             )
-            reply = pi_bench.read_exact(self.peer.stdout, worker.NANO_REPLY.size, 2)
-            worker.nano_response(reply, sequence, fixture, scenes=True)
-            boxes = pi_bench.read_exact(self.peer.stdout, scene_wire.SIZE, 2)
-            scene_wire.unpack(boxes)
-            return reply + boxes
+            reply = pi_bench.read_exact(self.peer.stdout, REPLY_SIZE, 2)
+            worker.object_response(reply, sequence, fixture, scene_wire, scenes=True)
+            return reply
         fixture = worker.identify(frame)
         if fixture not in (2, 3):
             raise ValueError("720p fixtures only")
         if not self.target:
             # Deterministic scripted regression only. No model metrics are inferred.
             if self.disconnect and sequence == 8:
-                return bytes(worker.NANO_REPLY.size)
-            label = (0, 0, 2, 2, 1, 1, 2, 2)[(sequence - 1) % 8]
+                return bytes(REPLY_SIZE)
+            cycle = ((0, 0, 1), (1, 0), (1,), (1,), (0, 1), (), (), ())
+            kinds = cycle[(sequence - 1) % len(cycle)]
+            label = kinds[0] if kinds else 2
+            boxes = [
+                (kind, 0.9 - 0.1 * i, (0.3 * i, 0.1, 0.3 * i + 0.2, 0.8))
+                for i, kind in enumerate(kinds)
+            ]
             time.sleep(0.31)
             return worker.NANO_REPLY.pack(
                 sequence,
@@ -101,12 +113,12 @@ class Relay:
                 1,
                 1,
                 0.1 if label == 2 else 0.9,
-            )
+            ) + scene_wire.pack(boxes)
         try:
             if self.peer is None:
                 self.start()
                 # Startup can outlive the sample deadline. Wait for a fresh frame.
-                return bytes(worker.NANO_REPLY.size)
+                return bytes(REPLY_SIZE)
             if self.disconnect and sequence == 8:
                 self.peer.kill()
                 self.peer.wait(timeout=3)
@@ -114,14 +126,14 @@ class Relay:
             pi_bench.upload(
                 self.peer.stdin, worker.request(self.number, frame, fixture), 2
             )
-            reply = pi_bench.read_exact(self.peer.stdout, worker.NANO_REPLY.size, 2)
-            worker.nano_response(reply, self.number, fixture)
+            reply = pi_bench.read_exact(self.peer.stdout, REPLY_SIZE, 2)
+            worker.object_response(reply, self.number, fixture, scene_wire)
             return struct.pack("!I", sequence) + reply[4:]
         except (OSError, EOFError, ValueError, struct.error):
             self.stack.close()
             self.peer = None
             # A reserved invalid reply faults the active request. Never report absence.
-            return bytes(worker.NANO_REPLY.size)
+            return bytes(REPLY_SIZE)
 
 
 def run(target=None, disconnect=False, seconds=0, *, scenes=False):

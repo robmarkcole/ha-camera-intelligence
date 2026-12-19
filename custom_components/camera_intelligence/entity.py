@@ -1,4 +1,4 @@
-"""Push updates shared by the three lab entities."""
+"""Push updates shared by the lab entities."""
 
 from homeassistant.core import callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -20,6 +20,6 @@ class LabEntity(Entity):
         self.update_from_runtime(None)
 
     @callback
-    def refresh(self, event_type):
-        self.update_from_runtime(event_type)
+    def refresh(self, arrival):
+        self.update_from_runtime(arrival)
         self.async_write_ha_state()

@@ -5,6 +5,34 @@ import math
 from time import monotonic
 
 MAX_AGE = 2.0
+LABELS = ("person", "vehicle")
+
+
+def validate(result):
+    """Reject the entire sample before any class state changes."""
+    label, score, inference_ms, objects = result
+    if (
+        not 0 <= score <= 1
+        or not math.isfinite(inference_ms)
+        or inference_ms < 0
+        or len(objects) > 300
+    ):
+        raise ValueError("Invalid observation")
+    for kind, confidence, (x1, y1, x2, y2) in objects:
+        if (
+            kind not in LABELS
+            or not 0.5 <= confidence <= 1
+            or not 0 <= x1 <= x2 <= 1
+            or not 0 <= y1 <= y2 <= 1
+        ):
+            raise ValueError("Invalid detection")
+    if objects:
+        best = max(item[1] for item in objects)
+        if best != score or not any(k == label and s == best for k, s, _ in objects):
+            raise ValueError("Inconsistent primary detection")
+    elif label != "none" or score > 0.5:
+        raise ValueError("Expected an empty observation")
+    return label, score, inference_ms, objects
 
 
 class Scheduler:
@@ -72,7 +100,7 @@ class Scheduler:
             self.frames.task_done()
             self.expired += 1
         # An outage never establishes absence.
-        self.notify(None, False)
+        self.notify(None, ())
 
     async def produce(self):
         while True:
@@ -107,14 +135,7 @@ class Scheduler:
                     result = await asyncio.wait_for(
                         self.infer(image), timeout=remaining
                     )
-                    label, score, inference_ms = result
-                    if (
-                        label not in ("none", "person", "vehicle")
-                        or not 0 <= score <= 1
-                        or not math.isfinite(inference_ms)
-                        or inference_ms < 0
-                    ):
-                        raise ValueError("Invalid observation")
+                    label, score, inference_ms, objects = validate(result)
                 except (OSError, TypeError, ValueError, RuntimeError, EOFError) as exc:
                     self.fail(exc)
                     continue
@@ -129,16 +150,20 @@ class Scheduler:
                 self.latency_ms = round(elapsed * 1000, 2)
                 self.queue_ms = round((now - queued) * 1000, 2)
                 self.inference_ms = round(inference_ms, 2)
-                # Require two successful misses before rearming either label.
-                arrival = label != "none" and label not in self.active
+                present = {kind for kind, _, _ in objects}
+                arrivals = tuple(
+                    kind
+                    for kind in LABELS
+                    if kind in present and kind not in self.active
+                )
+                # One miss per absent class per successful frame, regardless of box count.
                 self.active = {
-                    key: misses + 1
-                    for key, misses in self.active.items()
-                    if key != label and misses < 1
+                    kind: misses + 1
+                    for kind, misses in self.active.items()
+                    if kind not in present and misses < 1
                 }
-                if label != "none":
-                    self.active[label] = 0
-                self.notify((label, score), arrival)
+                self.active.update(dict.fromkeys(present, 0))
+                self.notify((label, score, objects), arrivals)
             finally:
                 self.frames.task_done()
 

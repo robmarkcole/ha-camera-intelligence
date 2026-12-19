@@ -7,4 +7,3 @@ MOTION = "binary_sensor.synthetic_motion"
 SIGNAL = DOMAIN + "_update"
 DETECTION = DOMAIN + "_detection"
 OBSERVATION = DOMAIN + "_observation"
-LABELS = ("person", "vehicle")
