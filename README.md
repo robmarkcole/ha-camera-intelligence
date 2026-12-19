@@ -2,7 +2,7 @@
 
 Local person and vehicle alerts for Home Assistant, with inference on a separate machine. Home Assistant will own cameras, credentials and automations. A paired worker will process selected snapshots and return observations.
 
-**Development lab only.** Run a scripted smoke test or real RF-DETR Nano inference through a disposable Raspberry Pi 5 worker. See [720p measurements and stage timings](docs/NANO_LAB.md) and [the model and dependency decision](docs/NANO_LICENSES.md). The repository contains no weights, installable integration or persistent service.
+**Development lab only.** Run a scripted smoke test or real RF-DETR Nano inference through a disposable Raspberry Pi 5 worker. See [720p measurements and stage timings](docs/NANO_LAB.md) and [the model and dependency decision](docs/NANO_LICENSES.md). The native integration is restricted to disposable Core. The repository contains no weights or production service.
 
 ## Start here
 
@@ -27,6 +27,16 @@ python3 tools/dev_ha.py
 A disposable Core instance creates a synthetic camera. The test retrieves a generated JPEG, checks a marker in a scripted worker and waits for the corresponding event. It reports median and p95 elapsed time over 100 samples after a warm-up. This measures local plumbing only. It excludes network transfer, real inference, arrival delay and phone delivery.
 
 The container has no network, host mounts, published ports or persistent HA config. There is no target selector. **Dev HA only.** Never supply a household instance, camera feed, real configuration, identifiers or private data. See [privacy and incident handling](SECURITY.md).
+
+## Exercise the native integration
+
+The [integration lab](docs/INTEGRATION.md) runs the actual HA config and options flows, camera API, event and sensor platforms, and bounded scheduler. Start with the scripted lab after pulling the pinned image.
+
+```sh
+python3 -B -m tools.ha_lab --scripted --disconnect
+```
+
+For a verified lab Pi with [the reviewed artifact directory](docs/NANO_LAB.md#reproduce), use `python3 -B -m tools.ha_lab --pi --seconds 30`. This keeps Nano INT8 warm across requests. Both commands run headlessly, publish no web port and end by unloading the entry.
 
 ## Measure the Pi round trip
 

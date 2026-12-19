@@ -4,10 +4,10 @@ Aim for useful local notifications on hardware people already own. One camera, o
 
 | Stage | Status | Exit criteria |
 | --- | --- | --- |
-| 0. Safe foundation | Ready for review | Offline checks pass. An isolated dev Core retrieves a synthetic JPEG and receives the scripted event. |
-| 1. HA to worker round trip | [Pi benchmark complete](docs/PI_LAB.md), integration pending | An integration in dev Core selects a synthetic camera through a config flow. A separately isolated scripted worker returns a correlated observation. Record cold and warm latency, dropped work, timeout and recovery. |
+| 0. Safe foundation | Complete | Offline checks pass. An isolated dev Core retrieves a synthetic JPEG and receives the scripted event. |
+| 1. HA to worker round trip | [Native dev HA and recovery tested](docs/INTEGRATION.md) | An integration in dev Core selects a synthetic camera through a config flow. A separately isolated scripted worker returns a correlated observation. Record cold and warm latency, dropped work, timeout and recovery. |
 | 2. Local inference | [Pi 720p measured](docs/NANO_LAB.md), [local evaluation reviewed](docs/NANO_LICENSES.md) | Approve the full artifact chain. Benchmark RF-DETR Nano on a dedicated Raspberry Pi 5 (4 GB, CPU) and existing x86-64 Linux hardware. Verify a reproducible offline build. |
-| 3. Useful alerts | Planned | Show people and vehicles in selected zones as HA events and availability-aware entities. Replays prove one alert per visit, cooldown and outage recovery. HA automations own notifications. |
+| 3. Useful alerts | Initial per-class arrival events and connectivity implemented. Zones and visit policy pending | Show people and vehicles in selected zones as HA events and availability-aware entities. Replays prove one alert per visit, cooldown and outage recovery. HA automations own notifications. |
 | 4. Installation | Planned | Validate an HA-native integration onboarding path, pairing, diagnostics, upgrade, removal and rollback entirely on dev HA. Publish only after separate release review. |
 | 5. Corrections and training | Research | Evaluate an opt-in correction loop and reversible per-camera model updates against held-out visits. |
 | 6. Assisted configuration | Research | Demonstrate a redacted read-only interface through HA. Require preview, explicit approval and rollback for later mutations. |

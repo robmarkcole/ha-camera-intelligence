@@ -8,7 +8,9 @@ The [optional Pi lab](PI_LAB.md) reuses the same disposable Core startup but swa
 
 The [Nano experiment](NANO_LAB.md) adds a real CPU inference path for the same 720p fixtures. It emits one test observation per request, including an explicit empty result. Empty results, worker failures and visit transitions are distinct.
 
-## Next vertical slice
+The [native HA integration](INTEGRATION.md) owns sampling and detection events. Its config entry receives an ephemeral session bound to the synthetic camera and the lab worker. The host supervises a warm SSH peer for the run, verifies frame hashes, checks replies and resets the worker sequence after reconnect. The HA request sequence continues across worker restarts. The integration has no network or SSH credentials.
+
+## Scope and remaining work
 
 1. **Integration** under `custom_components/camera_intelligence`. Use a UI config flow to select an HA camera and an optional motion trigger. HA obtains the image using its camera API and keeps all HA and camera credentials. Do no blocking work on the HA event loop.
 2. **Transport** with authenticated pairing and encryption, explicit peer verification and revocation. Start with a scripted worker in an isolated test network with no route to the household LAN or internet. The current no-network smoke test stays independent. Any Pi lab must be isolated and use dev HA with generated frames only.
@@ -16,7 +18,7 @@ The [Nano experiment](NANO_LAB.md) adds a real CPU inference path for the same 7
 4. **Policy** in HA turns observations into visits. Use a configurable zone, confirmation window and absence grace period. Deduplicate before notification and apply cooldown per visit. Expose separate availability. A failed inference or timeout must never imply absence.
 5. **Lifecycle**. Bound work to one request in flight and one replaceable latest frame per camera. Drop superseded work, expire late replies, cap retries with backoff and cancel tasks, listeners and timers on unload. Test reconnect, worker restart and duplicate deliveries.
 
-The first integration PR should prove the scripted round trip, cancellation and failure behavior before introducing ML dependencies. Keep decision logic independently testable with a fake clock.
+Keep testing scripted arrivals separately from model performance. The current Pi returns the top target class and score. Spatial rules require a future box contract. Keep decision logic independently testable with a fake clock.
 
 ## Timing protocol
 

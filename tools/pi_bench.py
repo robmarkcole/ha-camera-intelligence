@@ -1,5 +1,6 @@
 """Run Python as a module. Read the verified lab SSH destination from stdin."""
 
+from contextlib import ExitStack
 import getpass
 import json
 import os
@@ -113,10 +114,10 @@ def ha_command(socket, mode=None):
     ]
 
 
-def upload(pipe, payload):
+def upload(pipe, payload, timeout=90):
     # Raw pipes allow partial writes. Bound startup even if the remote stops reading.
     remaining = memoryview(payload)
-    limit = time.monotonic() + 90
+    limit = time.monotonic() + timeout
     os.set_blocking(pipe.fileno(), False)
     try:
         while remaining:
@@ -130,56 +131,73 @@ def upload(pipe, payload):
         os.set_blocking(pipe.fileno(), True)
 
 
-def benchmark(target, mode=None):
-    socket = subprocess.check_output(
+def read_exact(stream, length, timeout):
+    deadline = time.monotonic() + timeout
+    data = bytearray()
+    while len(data) < length:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([stream], [], [], remaining)[0]:
+            raise TimeoutError("Peer deadline exceeded")
+        block = stream.read(length - len(data))
+        if not block:
+            raise EOFError("Peer disconnected")
+        data.extend(block)
+    return bytes(data)
+
+
+def worker_payload(mode):
+    folder = Path(os.environ.get("NANO_ARTIFACTS", "")).resolve()
+    if folder.is_relative_to(DEV.parent):
+        raise ValueError("Use an external artifact directory")
+    return nano.bundle(folder, mode)
+
+
+def connect(stack, target, mode, payload):
+    start = time.monotonic()
+    peer = stack.enter_context(
+        subprocess.Popen(
+            worker_command(target, mode),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            bufsize=0,
+        )
+    )
+    stack.callback(peer.kill)
+    load_ms = None
+    if mode:
+        upload(peer.stdin, payload)
+        load_ms = struct.unpack("!Q", read_exact(peer.stdout, 8, 30))[0] / 1_000_000
+    if read_exact(peer.stdout, 4, 15) != b"LAB1":
+        raise ValueError("Worker startup failed")
+    return peer, load_ms, round((time.monotonic() - start) * 1000, 2)
+
+
+def local_socket():
+    return subprocess.check_output(
         ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
         text=True,
         stderr=subprocess.DEVNULL,
     ).strip()
-    core = ha_command(socket, mode)
-    remote = worker_command(target, mode)
-    if mode:
-        folder = Path(os.environ.get("NANO_ARTIFACTS", "")).resolve()
-        if folder.is_relative_to(DEV.parent):
-            raise ValueError("Use an external artifact directory")
-        payload = nano.bundle(folder, mode)
-    start = time.monotonic()
-    with subprocess.Popen(
-        remote,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        bufsize=0,
-    ) as peer:
-        try:
-            if mode:
-                upload(peer.stdin, payload)
-                del payload
-                if not select.select([peer.stdout], [], [], 30)[0]:
-                    raise SystemExit("Pi model setup timed out")
-                load_ms = struct.unpack("!Q", peer.stdout.read(8))[0] / 1_000_000
-            if (
-                not select.select([peer.stdout], [], [], 15)[0]
-                or peer.stdout.read(4) != b"LAB1"
-            ):
-                raise SystemExit(
-                    "Worker startup failed. Check verified SSH and sandbox availability."
-                )
-            ready = round((time.monotonic() - start) * 1000, 2)
-            result = subprocess.run(
-                core,
-                stdin=peer.stdout,
-                stdout=peer.stdin,
-                stderr=subprocess.PIPE,
-                timeout=180,
-                check=True,
-            )
-            peer.stdin.close()
-            if peer.wait(timeout=5):
-                raise SystemExit("Worker exited abnormally")
-        finally:
-            if peer.poll() is None:
-                peer.kill()
+
+
+def benchmark(target, mode=None):
+    core = ha_command(local_socket(), mode)
+    payload = worker_payload(mode) if mode else None
+    with ExitStack() as stack:
+        peer, load_ms, ready = connect(stack, target, mode, payload)
+        del payload
+        result = subprocess.run(
+            core,
+            stdin=peer.stdout,
+            stdout=peer.stdin,
+            stderr=subprocess.PIPE,
+            timeout=180,
+            check=True,
+        )
+        peer.stdin.close()
+        if peer.wait(timeout=5):
+            raise SystemExit("Worker exited abnormally")
     reports = [
         line[4:] for line in result.stderr.splitlines() if line.startswith(b"LAB ")
     ]
@@ -202,7 +220,7 @@ if __name__ == "__main__":
             else sys.stdin.readline(256)
         )
         benchmark(destination.strip(), sys.argv[2] if len(sys.argv) == 3 else None)
-    except (OSError, ValueError, struct.error, subprocess.SubprocessError):
+    except (OSError, EOFError, ValueError, struct.error, subprocess.SubprocessError):
         sys.exit(
             "Lab run aborted. Check the pinned image, worker and transport privately."
         )

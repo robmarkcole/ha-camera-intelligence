@@ -1,0 +1,31 @@
+{
+  "title": "Camera Intelligence",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Monitor a synthetic camera",
+        "description": "Use the paired development worker. Motion speeds up sampling while the synthetic motion sensor is on.",
+        "data": {
+          "camera": "Development camera",
+          "baseline": "Baseline samples per second",
+          "motion": "Samples per second during motion"
+        }
+      }
+    },
+    "abort": {
+      "lab_required": "Start the isolated development lab first.",
+      "already_configured": "This lab is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Sampling schedule",
+        "data": {
+          "baseline": "Baseline samples per second",
+          "motion": "Samples per second during motion"
+        }
+      }
+    }
+  }
+}

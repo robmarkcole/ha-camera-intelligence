@@ -1,0 +1,178 @@
+"""Run disposable Core and supervise a session-scoped worker. No listeners."""
+
+import argparse
+from contextlib import ExitStack
+import getpass
+import json
+import struct
+import subprocess
+import sys
+import time
+
+from dev import worker
+from tools import dev_ha, pi_bench
+
+COMPONENT = pi_bench.DEV.parent / "custom_components" / "camera_intelligence"
+
+
+def core_command(socket, scripted, disconnect, seconds):
+    source = "import pathlib, sys\nsys.path[:0] = ['/tmp','/config']\n"
+    files = {
+        "/tmp/" + name: pi_bench.DEV / name
+        for name in ("smoke.py", "worker.py", "benchmark.py")
+    }
+    for path in [
+        *COMPONENT.glob("*.py"),
+        COMPONENT / "manifest.json",
+        COMPONENT / "translations/en.json",
+    ]:
+        files["/config/" + path.relative_to(pi_bench.DEV.parent).as_posix()] = path
+    for location, path in files.items():
+        source += f"p = pathlib.Path({location!r})\np.parent.mkdir(parents=True, exist_ok=True)\np.write_text({path.read_text()!r})\n"
+    source += (
+        f"SCRIPTED, DISCONNECT, SECONDS = {scripted!r}, {disconnect!r}, {seconds!r}\n"
+    )
+    return [
+        *dev_ha.command(socket)[:-1],
+        "-c",
+        source + (pi_bench.DEV / "integration.py").read_text(),
+    ]
+
+
+class Relay:
+    """Bridge one stream to a verified Pi process, resetting only its sequence on restart."""
+
+    def __init__(self, target, disconnect):
+        self.target = target
+        self.disconnect = disconnect
+        self.stack = ExitStack()
+        self.payload = pi_bench.worker_payload("int8") if target else None
+        self.peer = None
+        self.starts = 0
+
+    def start(self):
+        self.peer, _, _ = pi_bench.connect(
+            self.stack, self.target, "int8", self.payload
+        )
+        self.starts += 1
+        self.number = 0
+
+    def exchange(self, sequence, frame):
+        fixture = worker.identify(frame)
+        if fixture not in (2, 3):
+            raise ValueError("720p fixtures only")
+        if not self.target:
+            # Deterministic scripted regression only. No model metrics are inferred.
+            if self.disconnect and sequence == 8:
+                return bytes(worker.NANO_REPLY.size)
+            label = (0, 0, 2, 2, 1, 1, 2, 2)[(sequence - 1) % 8]
+            time.sleep(0.31)
+            return worker.NANO_REPLY.pack(
+                sequence,
+                fixture,
+                label,
+                10,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                0.1 if label == 2 else 0.9,
+            )
+        try:
+            if self.peer is None:
+                self.start()
+                # Startup can outlive the sample deadline. Wait for a fresh frame.
+                return bytes(worker.NANO_REPLY.size)
+            if self.disconnect and sequence == 8:
+                self.peer.kill()
+                self.peer.wait(timeout=3)
+            self.number += 1
+            pi_bench.upload(
+                self.peer.stdin, worker.request(self.number, frame, fixture), 2
+            )
+            reply = pi_bench.read_exact(self.peer.stdout, worker.NANO_REPLY.size, 2)
+            worker.nano_response(reply, self.number, fixture)
+            return struct.pack("!I", sequence) + reply[4:]
+        except (OSError, EOFError, ValueError, struct.error):
+            self.stack.close()
+            self.peer = None
+            # A reserved invalid reply faults the active request. Never report absence.
+            return bytes(worker.NANO_REPLY.size)
+
+
+def run(target=None, disconnect=False, seconds=0):
+    command = core_command(pi_bench.local_socket(), target is None, disconnect, seconds)
+    relay = Relay(target, disconnect)
+    with relay.stack, ExitStack() as stack:
+        if target:
+            relay.start()
+        core = stack.enter_context(
+            subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=0,
+            )
+        )
+        stack.callback(core.kill)
+        expected = 1
+        deadline = time.monotonic() + 120 + seconds
+        while time.monotonic() < deadline:
+            try:
+                header = pi_bench.read_exact(core.stdout, worker.REQUEST.size, 30)
+            except EOFError:
+                break
+            sequence, length = worker.REQUEST.unpack(header)
+            if sequence != expected or not 0 < length <= worker.MAX_BYTES:
+                raise ValueError("Invalid lab frame")
+            expected += 1
+            frame = pi_bench.read_exact(core.stdout, length, 2)
+            pi_bench.upload(core.stdin, relay.exchange(sequence, frame), 3)
+        if core.wait(timeout=10):
+            raise RuntimeError("Core scenario failed")
+        lines = [
+            s[4:] for s in core.stderr.read().splitlines() if s.startswith(b"LAB ")
+        ]
+        if len(lines) != 1:
+            raise RuntimeError("Missing report")
+        return {**json.loads(lines[0]), "worker_starts": relay.starts}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--pi", action="store_true")
+    modes.add_argument("--scripted", action="store_true")
+    parser.add_argument(
+        "--disconnect",
+        action="store_true",
+        help="Fault the eighth request and verify recovery",
+    )
+    parser.add_argument(
+        "--seconds",
+        type=int,
+        default=0,
+        help="Additional steady sampling after the scenario",
+    )
+    args = parser.parse_args()
+    if not 0 <= args.seconds <= 3600:
+        sys.exit("Select 0 to 3600 seconds")
+    target = None
+    if args.pi:
+        target = (
+            getpass.getpass("Verified Pi SSH destination (hidden) ")
+            if sys.stdin.isatty()
+            else sys.stdin.readline(256)
+        ).strip()
+        if not target:
+            sys.exit("Missing Pi destination")
+    try:
+        print(json.dumps(run(target, args.disconnect, args.seconds), indent=2))
+    except (OSError, EOFError, RuntimeError, ValueError, subprocess.SubprocessError):
+        sys.exit(
+            "Lab failed. Check the pinned environment, SSH pairing and scenario privately."
+        )

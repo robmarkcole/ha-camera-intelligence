@@ -1,0 +1,87 @@
+"""Native Home Assistant adapter restricted to an injected development session."""
+
+import asyncio
+from contextlib import suppress
+
+from homeassistant.components import camera
+from homeassistant.const import Platform, STATE_ON
+from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_state_change_event
+
+from .const import CAMERA, DETECTION, LAB, MOTION, OBSERVATION, SIGNAL
+from .scheduler import Scheduler
+
+PLATFORMS = (Platform.SENSOR, Platform.BINARY_SENSOR, Platform.EVENT)
+
+
+async def async_setup_entry(hass, entry):
+    lab = hass.data.get(LAB)
+    if (
+        lab is None
+        or entry.data.get("camera") != CAMERA
+        or entry.options.get("baseline") not in ("1", "2")
+        or entry.options.get("motion") not in ("off", "2", "4")
+    ):
+        return False
+
+    async def capture():
+        try:
+            if camera.get_camera_from_entity_id(hass, CAMERA) is not lab.camera:
+                raise ValueError("Unpaired input")
+            return (await camera.async_get_image(hass, CAMERA)).content
+        except HomeAssistantError as exc:
+            raise RuntimeError("Synthetic source unavailable") from exc
+
+    @callback
+    def publish(result, arrival):
+        event_type = None
+        if result is not None:
+            label, score = result
+            payload = {
+                "label": label,
+                "score": round(score, 5),
+                "synthetic": True,
+                "latency_ms": runtime.latency_ms,
+            }
+            hass.bus.async_fire(OBSERVATION, payload)
+            if arrival:
+                event_type = label
+                hass.bus.async_fire(DETECTION, payload)
+        async_dispatcher_send(hass, SIGNAL, event_type)
+
+    motion = entry.options["motion"]
+    runtime = Scheduler(
+        capture,
+        lab.infer,
+        publish,
+        int(entry.options["baseline"]),
+        0 if motion == "off" else int(motion),
+    )
+    entry.runtime_data = runtime
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    @callback
+    def update_motion(event=None):
+        runtime.set_motion(hass.states.is_state(MOTION, STATE_ON))
+
+    if runtime.motion:
+        entry.async_on_unload(
+            async_track_state_change_event(hass, [MOTION], update_motion)
+        )
+        update_motion()
+    runtime.task = entry.async_create_background_task(
+        hass, runtime.run(), "synthetic sampling"
+    )
+    return True
+
+
+async def async_unload_entry(hass, entry):
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    task = entry.runtime_data.task
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
+    return True
