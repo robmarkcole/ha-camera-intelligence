@@ -225,12 +225,12 @@ def street(rng):
     return image.filter(ImageFilter.GaussianBlur(1.5))
 
 
-def render(index, *, positions=None):
+def render(index, *, positions=None, street_seed=None, companion=False, mirror=False):
     if not 0 <= index < COUNT:
         raise ValueError("Unknown scene")
     group, content = divmod(index, 4)
     condition, scale = divmod(group, 4)
-    rng = random.Random(1701 + group)
+    rng = random.Random(1701 + group if street_seed is None else street_seed)
     image = street(rng)
     person_x = rng.randint(185, 300)
     car_x = rng.randint(760, 936)
@@ -240,13 +240,16 @@ def render(index, *, positions=None):
         person_x, car_x = positions
     bottom = (657, 571, 505, 470)[scale]
     truth = []
-    for bit, label, cx, height, draw in (
+    actors = [
         (1, "person", person_x, (405, 235, 125, 65)[scale], pedestrian),
         (2, "vehicle", car_x, (264, 171, 96, 54)[scale], vehicle),
-    ):
+    ]
+    if companion:
+        actors.append((1, "person", 573, actors[0][3], pedestrian))
+    for actor, (bit, label, cx, height, draw) in enumerate(actors):
         if not content & bit:
             continue
-        obj = draw((group * 5 + condition) % 16)
+        obj = draw((group * 5 + condition + (7 if actor == 2 else 0)) % 16)
         if (group + condition) % 3:
             obj = ImageOps.mirror(obj)
         obj = obj.resize(
@@ -266,12 +269,9 @@ def render(index, *, positions=None):
         truth.append((label, (left + x1, top + y1, left + x2, top + y2)))
     if condition == 3:
         # Crop the visible bottom quarter at each possible object position.
-        for cx, height in (
-            (person_x, (405, 235, 125, 65)[scale]),
-            (car_x, (264, 171, 96, 54)[scale]),
-        ):
+        for _, label, cx, height, _ in actors:
             y = bottom - height + height * 3 // 4
-            half = int(height * (0.28 if cx == person_x else 1.04))
+            half = int(height * (0.28 if label == "person" else 1.04))
             ImageDraw.Draw(image).rectangle(
                 (cx - half, y, cx + half, bottom + 16), "#868984"
             )
@@ -279,6 +279,12 @@ def render(index, *, positions=None):
         image = ImageEnhance.Contrast(image).enhance(0.55)
     elif condition == 2:
         image = ImageEnhance.Brightness(image).enhance(0.38)
+    if mirror:
+        image = ImageOps.mirror(image)
+        truth = [
+            (kind, (SIZE[0] - x2, y1, SIZE[0] - x1, y2))
+            for kind, (x1, y1, x2, y2) in truth
+        ]
     buffer = io.BytesIO()
     image.save(buffer, "JPEG", quality=85)
     return buffer.getvalue(), {

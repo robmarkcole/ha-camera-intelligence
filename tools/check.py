@@ -72,6 +72,7 @@ def check_components():
                         "homeassistant",
                         "metrics",
                         "visits",
+                        "held_out",
                         "scenes",
                         "scene_wire",
                         "worker",

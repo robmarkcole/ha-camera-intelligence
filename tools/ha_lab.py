@@ -19,7 +19,15 @@ REPLY_SIZE = worker.NANO_REPLY.size + scene_wire.SIZE
 
 
 def core_command(
-    socket, scripted, disconnect, seconds, *, scenes=False, visits=False, visit_hz=2
+    socket,
+    scripted,
+    disconnect,
+    seconds,
+    *,
+    scenes=False,
+    visits=False,
+    visit_hz=2,
+    held_out=False,
 ):
     source = "import pathlib, sys\nsys.path[:0] = ['/tmp','/config']\n"
     files = {
@@ -28,6 +36,10 @@ def core_command(
     }
     if visit_hz not in (1, 2) or (not visits and visit_hz != 2):
         raise ValueError("Invalid visit rate")
+    if held_out:
+        if not visits or visit_hz != 2:
+            raise ValueError("Held-out replay requires 2 Hz visits")
+        files["/tmp/held_out.py"] = pi_bench.DEV / "held_out.py"
     if visits:
         if not scenes:
             raise ValueError("Visit replay requires scene mode")
@@ -46,7 +58,7 @@ def core_command(
     for location, path in files.items():
         source += f"p = pathlib.Path({location!r})\np.parent.mkdir(parents=True, exist_ok=True)\np.write_text({path.read_text()!r})\n"
     source += f"SCRIPTED, DISCONNECT, SECONDS, VISITS = {scripted!r}, {disconnect!r}, {seconds!r}, {visits!r}\n"
-    source += f"VISIT_HZ = {visit_hz!r}\n"
+    source += f"VISIT_HZ, HELD_OUT = {visit_hz!r}, {held_out!r}\n"
     return [
         *dev_ha.command(socket)[:-1],
         "-c",
@@ -60,9 +72,12 @@ def core_command(
 class Relay:
     """Bridge one stream to a verified Pi process, resetting only its sequence on restart."""
 
-    def __init__(self, target, disconnect, *, scenes=False, visits=False):
+    def __init__(
+        self, target, disconnect, *, scenes=False, visits=False, held_out=False
+    ):
         self.scenes = scenes
         self.visits = visits
+        self.held_out = held_out
         self.target = target
         self.disconnect = disconnect
         self.stack = ExitStack()
@@ -79,24 +94,33 @@ class Relay:
             scenes=self.scenes,
             multi=True,
             visits=self.visits,
+            held_out=self.held_out,
         )
         self.starts += 1
         self.number = 0
 
     def exchange(self, sequence, frame):
         if self.scenes:
-            fixture = (
-                scene_wire.identify_visit(frame)
-                if self.visits
-                else scene_wire.identify(frame)
-            )
+            if self.held_out:
+                fixture = scene_wire.identify_held_out(frame)
+            elif self.visits:
+                fixture = scene_wire.identify_visit(frame)
+            else:
+                fixture = scene_wire.identify(frame)
             if not self.target or self.peer is None:
                 raise ValueError("Paired worker required")
             pi_bench.upload(
                 self.peer.stdin, worker.REQUEST.pack(sequence, len(frame)) + frame, 2
             )
             reply = pi_bench.read_exact(self.peer.stdout, REPLY_SIZE, 2)
-            worker.object_response(reply, sequence, fixture, scene_wire, scenes=True)
+            worker.object_response(
+                reply,
+                sequence,
+                fixture,
+                scene_wire,
+                scenes=True,
+                held_out=self.held_out,
+            )
             return reply
         fixture = worker.identify(frame)
         if fixture not in (2, 3):
@@ -150,7 +174,14 @@ class Relay:
 
 
 def run(
-    target=None, disconnect=False, seconds=0, *, scenes=False, visits=False, visit_hz=2
+    target=None,
+    disconnect=False,
+    seconds=0,
+    *,
+    scenes=False,
+    visits=False,
+    visit_hz=2,
+    held_out=False,
 ):
     command = core_command(
         pi_bench.local_socket(),
@@ -160,8 +191,9 @@ def run(
         scenes=scenes,
         visits=visits,
         visit_hz=visit_hz,
+        held_out=held_out,
     )
-    relay = Relay(target, disconnect, scenes=scenes, visits=visits)
+    relay = Relay(target, disconnect, scenes=scenes, visits=visits, held_out=held_out)
     with relay.stack, ExitStack() as stack:
         if target:
             relay.start()
@@ -176,7 +208,7 @@ def run(
         )
         stack.callback(core.kill)
         expected = 1
-        deadline = time.monotonic() + 120 + seconds
+        deadline = time.monotonic() + (390 if held_out else 120) + seconds
         while time.monotonic() < deadline:
             try:
                 header = pi_bench.read_exact(core.stdout, worker.REQUEST.size, 30)
@@ -216,6 +248,9 @@ if __name__ == "__main__":
     )
     replay = parser.add_mutually_exclusive_group()
     replay.add_argument(
+        "--held-out", action="store_true", help="Run the frozen 2 Hz visit evaluation"
+    )
+    replay.add_argument(
         "--visits",
         nargs="?",
         type=int,
@@ -229,10 +264,10 @@ if __name__ == "__main__":
         help="Measure annotated scene accuracy on the Pi",
     )
     args = parser.parse_args()
-    if (args.scenes or args.visits) and (
+    if (args.scenes or args.visits or args.held_out) and (
         not args.pi or args.disconnect or args.seconds
     ):
-        sys.exit("Use --pi with either --scenes or --visits and no other options")
+        sys.exit("Use --pi with one replay mode and no other options")
     if not 0 <= args.seconds <= 3600:
         sys.exit("Select 0 to 3600 seconds")
     target = None
@@ -251,8 +286,9 @@ if __name__ == "__main__":
                     target,
                     args.disconnect,
                     args.seconds,
-                    scenes=args.scenes or bool(args.visits),
-                    visits=bool(args.visits),
+                    scenes=args.scenes or bool(args.visits) or args.held_out,
+                    visits=bool(args.visits) or args.held_out,
+                    held_out=args.held_out,
                     visit_hz=args.visits or 2,
                 ),
                 indent=2,

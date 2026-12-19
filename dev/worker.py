@@ -26,14 +26,14 @@ NANO_REPLY = struct.Struct("!IBBQQI5Qf")
 STAGES = ("verify", "decode", "preprocess", "inference", "postprocess")
 
 
-def nano_response(packet, sequence, expected, *, scenes=False):
+def nano_response(packet, sequence, expected, *, scenes=False, scene_count=64):
     returned, fixture, label, service, cpu, rss, *timings, score = NANO_REPLY.unpack(
         packet
     )
     if (
         returned != sequence
         or fixture != expected
-        or fixture not in (range(64) if scenes else (2, 3))
+        or fixture not in (range(scene_count) if scenes else (2, 3))
         or label > 2
         or not math.isfinite(score)
         or not 0 <= score <= 1
@@ -51,12 +51,18 @@ def nano_response(packet, sequence, expected, *, scenes=False):
     )
 
 
-def object_response(packet, sequence, expected, wire, *, scenes=False):
+def object_response(packet, sequence, expected, wire, *, scenes=False, held_out=False):
     """Validate the full frame before forwarding or publishing any detections."""
+    if held_out and not scenes:
+        raise ValueError("Held-out data requires scene mode")
     if len(packet) != NANO_REPLY.size + wire.SIZE:
         raise ValueError("Invalid observation size")
     label, _, _, _, stages, score = nano_response(
-        packet[: NANO_REPLY.size], sequence, expected, scenes=scenes
+        packet[: NANO_REPLY.size],
+        sequence,
+        expected,
+        scenes=scenes,
+        scene_count=len(wire.HELD_OUT_HASHES) if held_out else 64,
     )
     objects = wire.unpack(packet[NANO_REPLY.size :])
     if objects:

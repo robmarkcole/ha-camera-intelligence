@@ -46,6 +46,8 @@ Run `python3 -B -m tools.ha_lab --pi --scenes` in the [reviewed Pi lab](docs/NAN
 
 Run `python3 -B -m tools.ha_lab --pi --visits` to replay 20 annotated person and vehicle visits in disposable Core. The [visit benchmark](docs/VISITS.md) measures from the synthetic zone crossing through sampling and inference to the HA alert callback. It reports missed visits, duplicate alerts and false alerts separately.
 
+For a separate [72-visit evaluation](docs/HELD_OUT.md), run `python3 -B -m tools.ha_lab --pi --held-out`. This fixes sampling at 2 Hz and includes short returns, longer occlusions, two pedestrians in the same zone and extended negative controls. The replay lasts just over five minutes.
+
 ## Measure the Pi round trip
 
 See [the Pi lab protocol and measured results](docs/PI_LAB.md). The optional lab runs the worker in a separate network namespace over a fresh, verified SSH connection. HA stays offline. Both sides accept only the six generated JPEGs. The benchmark measures snapshot request to matching HA event, including the full image transfer.

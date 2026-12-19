@@ -67,4 +67,4 @@ The [selected-zone policy](INTEGRATION.md#alert-zones) now requires misses spann
 
 ### Limits
 
-These are repeated poses on four backgrounds, with one actor per class. The same sequences informed the rearming change. Treat the result as a regression test. It cannot establish general visit recall, identity tracking or false alerts per camera-day. The timed runs do not include a worker outage. Offline tests cover failures during the absence timer and a separate scripted HA run checks reconnection. Next, vary entry phases, short gaps, boundary movement and long negative periods on unseen sequences.
+These are repeated poses on four backgrounds, with one actor per class. The same sequences informed the rearming change. Treat the result as a regression test. It cannot establish general visit recall, identity tracking or false alerts per camera-day. The timed runs do not include a worker outage. Offline tests cover failures during the absence timer and a separate scripted HA run checks reconnection. The [held-out evaluation](HELD_OUT.md) varies entry phases, gaps, boundary movement and negative periods on new sequences.

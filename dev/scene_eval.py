@@ -20,8 +20,6 @@ import scenes
 import scene_wire
 import worker
 
-if globals()["VISITS"]:
-    import visits
 from smoke import SyntheticCamera, run_core
 from custom_components.camera_intelligence.const import (
     CAMERA,
@@ -30,6 +28,19 @@ from custom_components.camera_intelligence.const import (
     OBSERVATION,
     DETECTION,
 )
+
+
+identify = scene_wire.identify
+if globals()["VISITS"]:
+    import visits
+
+    if globals()["HELD_OUT"]:
+        import held_out as replay
+
+        identify = scene_wire.identify_held_out
+    else:
+        replay = visits
+        identify = scene_wire.identify_visit
 
 
 def fixtures():
@@ -51,11 +62,7 @@ class SceneCamera(SyntheticCamera):
 
 
 def send(sequence, image):
-    index = (
-        scene_wire.identify_visit(image)
-        if globals()["VISITS"]
-        else scene_wire.identify(image)
-    )
+    index = identify(image)
     sys.stdout.buffer.write(worker.REQUEST.pack(sequence, len(image)) + image)
     sys.stdout.buffer.flush()
     return index
@@ -74,7 +81,12 @@ class Evaluation:
         index = await self.hass.async_add_executor_job(send, self.sequence, image)
         packet = await self.reader.readexactly(worker.NANO_REPLY.size + scene_wire.SIZE)
         label, score, stages, predictions = worker.object_response(
-            packet, self.sequence, index, scene_wire, scenes=True
+            packet,
+            self.sequence,
+            index,
+            scene_wire,
+            scenes=True,
+            held_out=globals()["HELD_OUT"],
         )
         self.replies.append((index, predictions, label, stages))
         return label, score, stages["inference"] / 1_000_000, predictions
@@ -189,10 +201,16 @@ async def measure(hass, entity, reader):
 
 def visit_frames():
     frames = {}
-    for i, pose in enumerate(visits.fixtures()):
-        frame, annotation = visits.render(scenes, pose)
-        if scene_wire.identify_visit(frame) != i:
+    for i, pose in enumerate(replay.fixtures()):
+        frame, annotation = replay.render(scenes, pose)
+        if identify(frame) != i:
             raise ValueError("Unreviewed visit fixture")
+        if globals()["HELD_OUT"]:
+            expected = ["person"] * (int(pose[1] != 0) + int(pose[1] == 4)) + [
+                "vehicle"
+            ] * int(pose[2] != 0)
+            if sorted(k for k, _ in annotation["objects"]) != expected:
+                raise ValueError("Missing visit actor")
         for kind, (left, _, right, _) in annotation["objects"]:
             inside = 320 <= (left + right) / 2 < 960
             if inside != (pose[1 if kind == "person" else 2] >= 2):
@@ -214,7 +232,7 @@ class VisitCamera(SyntheticCamera):
         if self.origin is None and self.samples:
             self.origin = now
         elapsed = now - self.origin if self.origin is not None else -1
-        self.finished = elapsed >= visits.DURATION
+        self.finished = elapsed >= replay.DURATION
         step = max(0, bisect_right(self.times, elapsed) - 1)
         index, image = self.frames[self.poses[step]]
         self.samples.append((elapsed, index))
@@ -223,7 +241,7 @@ class VisitCamera(SyntheticCamera):
 
 async def measure_visits(hass, entity, reader):
     entity.frames = await hass.async_add_executor_job(visit_frames)
-    transitions, truth = visits.schedule()
+    transitions, truth = replay.schedule()
     entity.times, entity.poses = zip(*transitions)
     entity.samples = []
     session = hass.data[LAB] = Evaluation(hass, entity, reader)
@@ -253,7 +271,7 @@ async def measure_visits(hass, entity, reader):
     remove = hass.bus.async_listen(OBSERVATION, observed)
     remove_detection = hass.bus.async_listen(DETECTION, arrived)
     try:
-        async with asyncio.timeout(visits.DURATION + 6):
+        async with asyncio.timeout(replay.DURATION + 6):
             while not entity.finished or len(results) < len(entity.samples):
                 if runtime.errors or runtime.expired or runtime.replaced:
                     raise RuntimeError("Incomplete visit run")
@@ -284,7 +302,7 @@ async def measure_visits(hass, entity, reader):
         ]
         if index != actual or data["zone"] != "center" or boxes != reported:
             raise ValueError("Mismatched observation")
-        if 0 <= elapsed < visits.DURATION:
+        if 0 <= elapsed < replay.DURATION:
             for obj in data["objects"]:
                 x1, _, x2, _ = obj["box"]
                 inside = 0.25 <= (x1 + x2) / 2 < 0.75
@@ -310,6 +328,8 @@ async def measure_visits(hass, entity, reader):
             raise ValueError("Mismatched alert")
         alerts.append((data["label"], elapsed, end - origin))
     report = visits.score(truth, alerts, metrics.timing)
+    if globals()["HELD_OUT"]:
+        report.update(replay.breakdown(truth, alerts))
     opportunities = sum(
         any(start <= t < end for t, _ in entity.samples) for _, start, end in truth
     )
@@ -323,7 +343,7 @@ async def measure_visits(hass, entity, reader):
     )
     report.update(
         {
-            "duration_s": round(visits.DURATION, 2),
+            "duration_s": round(replay.DURATION, 2),
             "frames": len(service),
             "outside_boxes": outside,
             "sample_hz": runtime.baseline,
@@ -354,4 +374,4 @@ async def main():
 
 if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
-    asyncio.run(asyncio.wait_for(main(), 95))
+    asyncio.run(asyncio.wait_for(main(), 355 if globals()["HELD_OUT"] else 95))
