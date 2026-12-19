@@ -52,6 +52,8 @@ def worker_command(
         extension = "scene_wire" if scenes or multi else "None"
         if visits:
             extension = "scene_wire.HELD_OUT" if held_out else "scene_wire.VISITS"
+        if held_out == "v2":
+            extension = "scene_wire.SPATIAL"
         source += f"worker.serve(sys.stdin.buffer, sys.stdout.buffer, detect, {extension}, scenes={scenes!r})"
     remote = [
         "bwrap",

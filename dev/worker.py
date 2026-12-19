@@ -62,7 +62,11 @@ def object_response(packet, sequence, expected, wire, *, scenes=False, held_out=
         sequence,
         expected,
         scenes=scenes,
-        scene_count=len(wire.HELD_OUT_HASHES) if held_out else 64,
+        scene_count=len(
+            wire.SPATIAL_HASHES if held_out == "v2" else wire.HELD_OUT_HASHES
+        )
+        if held_out
+        else 64,
     )
     objects = wire.unpack(packet[NANO_REPLY.size :])
     if objects:

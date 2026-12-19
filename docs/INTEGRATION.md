@@ -42,7 +42,9 @@ Select one full-height strip in the setup or options form. Membership uses the h
 
 An observation still contains every qualifying object. Each has an `in_zone` flag. Both bus events include the selected `zone`. The detection event and HA arrival entities use only in-zone objects for count and best score. An outside object can therefore enter and trigger an alert even if it was visible earlier.
 
-For a selected strip, one in-zone sample triggers an arrival. Rearming requires consecutive valid misses spanning at least one second from the first miss to the latest. At steady cadence this takes two misses at 1 Hz or three at 2 Hz. A positive sample or an outage resets this absence timer. There is a two-second minimum between triggering snapshot requests per class. If a class returns during cooldown and stays visible, the next eligible in-zone observation triggers the alert. A visit entirely inside cooldown can be missed. Reloading resets both presence and cooldown. See the [timed visit replay](VISITS.md).
+For left, center and right zones, one in-zone sample triggers an arrival. The [spatial tracker](SPATIAL.md) uses short-lived box positions to distinguish a visible exit from a disappearance. It rearms the class when the last tracked occupant crosses out. If the evidence is ambiguous, valid misses must span two seconds. An outage discards the geometry and restarts the absence timer while preserving active classes.
+
+The minimum interval between triggering snapshot requests is two seconds per class. If a class returns during cooldown and stays visible, the next eligible in-zone observation triggers the alert. A visit entirely inside cooldown can be missed. Reloading resets the state. The default full-frame mode retains its original two-miss rule.
 
 ## Automation and diagnostics
 

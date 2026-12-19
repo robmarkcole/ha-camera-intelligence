@@ -225,7 +225,15 @@ def street(rng):
     return image.filter(ImageFilter.GaussianBlur(1.5))
 
 
-def render(index, *, positions=None, street_seed=None, companion=False, mirror=False):
+def render(
+    index,
+    *,
+    positions=None,
+    street_seed=None,
+    companion=False,
+    companion_x=573,
+    mirror=False,
+):
     if not 0 <= index < COUNT:
         raise ValueError("Unknown scene")
     group, content = divmod(index, 4)
@@ -245,7 +253,7 @@ def render(index, *, positions=None, street_seed=None, companion=False, mirror=F
         (2, "vehicle", car_x, (264, 171, 96, 54)[scale], vehicle),
     ]
     if companion:
-        actors.append((1, "person", 573, actors[0][3], pedestrian))
+        actors.append((1, "person", companion_x, actors[0][3], pedestrian))
     for actor, (bit, label, cx, height, draw) in enumerate(actors):
         if not content & bit:
             continue

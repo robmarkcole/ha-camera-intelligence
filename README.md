@@ -48,6 +48,8 @@ Run `python3 -B -m tools.ha_lab --pi --visits` to replay 20 annotated person and
 
 For a separate [72-visit evaluation](docs/HELD_OUT.md), run `python3 -B -m tools.ha_lab --pi --held-out`. This fixes sampling at 2 Hz and includes short returns, longer occlusions, two pedestrians in the same zone and extended negative controls. The replay lasts just over five minutes.
 
+Run `python3 -B -m tools.ha_lab --pi --held-out v2` for the [96-visit spatial tracking benchmark](docs/SPATIAL.md). It compares the previous time-based rule and the new tracker on the same samples. The original suite remains available as `--held-out v1`.
+
 ## Measure the Pi round trip
 
 See [the Pi lab protocol and measured results](docs/PI_LAB.md). The optional lab runs the worker in a separate network namespace over a fresh, verified SSH connection. HA stays offline. Both sides accept only the six generated JPEGs. The benchmark measures snapshot request to matching HA event, including the full image transfer.

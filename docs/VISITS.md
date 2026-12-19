@@ -63,7 +63,7 @@ Both runs completed with one warm worker, zero sample errors, no expired or repl
 
 An initial policy required three valid misses to rearm a class. At 1 Hz this produced only 12 alerts for 20 visits even though the detector found 18 visits. The earlier visit could stay active across a departure and return. At 2 Hz that same policy delivered 20 alerts.
 
-The [selected-zone policy](INTEGRATION.md#alert-zones) now requires misses spanning one second and keeps a separate two-second cooldown per class. It alerted on all 18 sampled visits at 1 Hz. Keep 2 Hz as the starting point for one camera on this Pi. The shorter wait for the next sample matters more here than small differences in inference time.
+This earlier replay used the pre-tracking policy. The [spatial evaluation](SPATIAL.md) documents the current behavior. The previous policy required misses spanning one second and kept a separate two-second cooldown per class. It alerted on all 18 sampled visits at 1 Hz. Keep 2 Hz as the starting point for one camera on this Pi. The shorter wait for the next sample matters more here than small differences in inference time.
 
 ### Limits
 

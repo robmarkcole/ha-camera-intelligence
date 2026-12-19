@@ -39,7 +39,12 @@ def core_command(
     if held_out:
         if not visits or visit_hz != 2:
             raise ValueError("Held-out replay requires 2 Hz visits")
-        files["/tmp/held_out.py"] = pi_bench.DEV / "held_out.py"
+        if held_out not in (True, "v1", "v2"):
+            raise ValueError("Unknown visit suite")
+        if held_out == "v2":
+            files["/tmp/spatial_suite.py"] = pi_bench.DEV / "spatial_suite.py"
+        else:
+            files["/tmp/held_out.py"] = pi_bench.DEV / "held_out.py"
     if visits:
         if not scenes:
             raise ValueError("Visit replay requires scene mode")
@@ -101,7 +106,9 @@ class Relay:
 
     def exchange(self, sequence, frame):
         if self.scenes:
-            if self.held_out:
+            if self.held_out == "v2":
+                fixture = scene_wire.identify_spatial(frame)
+            elif self.held_out:
                 fixture = scene_wire.identify_held_out(frame)
             elif self.visits:
                 fixture = scene_wire.identify_visit(frame)
@@ -248,7 +255,11 @@ if __name__ == "__main__":
     )
     replay = parser.add_mutually_exclusive_group()
     replay.add_argument(
-        "--held-out", action="store_true", help="Run the frozen 2 Hz visit evaluation"
+        "--held-out",
+        nargs="?",
+        const="v1",
+        choices=("v1", "v2"),
+        help="Frozen 2 Hz replay (default v1, v2 compares spatial tracking)",
     )
     replay.add_argument(
         "--visits",
@@ -286,9 +297,9 @@ if __name__ == "__main__":
                     target,
                     args.disconnect,
                     args.seconds,
-                    scenes=args.scenes or bool(args.visits) or args.held_out,
-                    visits=bool(args.visits) or args.held_out,
-                    held_out=args.held_out,
+                    scenes=args.scenes or bool(args.visits) or bool(args.held_out),
+                    visits=bool(args.visits) or bool(args.held_out),
+                    held_out=args.held_out or False,
                     visit_hz=args.visits or 2,
                 ),
                 indent=2,

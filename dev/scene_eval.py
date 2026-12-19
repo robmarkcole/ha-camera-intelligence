@@ -34,7 +34,11 @@ identify = scene_wire.identify
 if globals()["VISITS"]:
     import visits
 
-    if globals()["HELD_OUT"]:
+    if globals()["HELD_OUT"] == "v2":
+        import spatial_suite as replay
+
+        identify = scene_wire.identify_spatial
+    elif globals()["HELD_OUT"]:
         import held_out as replay
 
         identify = scene_wire.identify_held_out
@@ -205,6 +209,10 @@ def visit_frames():
         frame, annotation = replay.render(scenes, pose)
         if identify(frame) != i:
             raise ValueError("Unreviewed visit fixture")
+        if globals()["HELD_OUT"] == "v2":
+            replay.validate_pose(pose, annotation["objects"])
+            frames[pose] = (i, frame)
+            continue
         if globals()["HELD_OUT"]:
             expected = ["person"] * (int(pose[1] != 0) + int(pose[1] == 4)) + [
                 "vehicle"
@@ -246,6 +254,7 @@ async def measure_visits(hass, entity, reader):
     entity.samples = []
     session = hass.data[LAB] = Evaluation(hass, entity, reader)
     events, results = [], []
+    starts = []
     entries = hass.config_entries
     flow = await entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     result = await entries.flow.async_configure(
@@ -263,6 +272,7 @@ async def measure_visits(hass, entity, reader):
     @callback
     def observed(event):
         results.append((monotonic(), session.replies.popleft(), event.data))
+        starts.append(runtime.last_started)
 
     @callback
     def arrived(event):
@@ -330,6 +340,27 @@ async def measure_visits(hass, entity, reader):
     report = visits.score(truth, alerts, metrics.timing)
     if globals()["HELD_OUT"]:
         report.update(replay.breakdown(truth, alerts))
+    if globals()["HELD_OUT"] == "v2":
+        # Score the previous decision rule after unloading, on identical samples.
+        samples = (
+            (start, t, {obj["label"] for obj in data["objects"] if obj["in_zone"]})
+            for start, (t, _), (_, _, data) in zip(
+                starts, entity.samples, results, strict=True
+            )
+        )
+        previous = replay.previous_alerts(samples)
+        comparison = visits.score(truth, previous, metrics.timing)
+        report["previous_policy"] = {
+            key: comparison[key]
+            for key in (
+                "matched",
+                "by_class",
+                "duplicates",
+                "false_alerts",
+                "short_matched",
+            )
+        }
+        report["previous_policy"].update(replay.breakdown(truth, previous))
     opportunities = sum(
         any(start <= t < end for t, _ in entity.samples) for _, start, end in truth
     )

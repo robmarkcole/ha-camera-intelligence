@@ -24,6 +24,15 @@ def observation(*labels):
     return (labels[0] if labels else "none", 0.9 if labels else 0.1, 30, objects)
 
 
+def sample(*centers):
+    return (
+        "person",
+        0.9,
+        30,
+        [("person", 0.9, (x - 0.03, 0.4, x + 0.03, 0.8)) for x in centers],
+    )
+
+
 class SchedulingTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.now = 0.0
@@ -72,27 +81,68 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.received[-1][1], ("person",))
         self.assertEqual(self.received[0][0][2], outside[3])
 
-    async def test_zone_absence_uses_elapsed_time_across_rates(self):
+    async def test_visible_exit_rearms_faster_than_occlusion(self):
         self.runtime.zone = "center"
         for t, frame in [
-            (0, "person"),
-            (1, "none"),
-            (2, "none"),
-            (3, "person"),
-            (5, "none"),
-            (5.25, "none"),
-            (5.5, "none"),
-            (5.75, "person"),
-            (6, "none"),
-            (7, EOFError()),
-            (11, "none"),
-            (12, "person"),
+            (0, sample(0.33)),
+            (1.5, sample(0.28)),
+            (2, sample(0.21)),
+            (2.5, sample(0.31)),
+            (3, "none"),
+            (3.5, "none"),
+            (4, "none"),
+            (4.5, "none"),
+            (5, sample(0.33)),
         ]:
             self.now = t
             await self.process(frame)
         self.assertEqual(
             [i for i, (_, labels) in enumerate(self.received) if labels], [0, 3]
         )
+
+    async def test_zone_absence_resets_on_fault(self):
+        self.runtime.zone = "center"
+        for t, frame in [
+            (0, "person"),
+            (1, "none"),
+            (2, "none"),
+            (3, "none"),
+            (4, "person"),
+            (5, "none"),
+            (6, EOFError()),
+            (11, "none"),
+            (12, "person"),
+        ]:
+            self.now = t
+            await self.process(frame)
+        self.assertEqual(
+            [i for i, (_, labels) in enumerate(self.received) if labels], [0, 4]
+        )
+
+    def test_bystander_jitter_and_multiple_occupants(self):
+        def update(t, *xs):
+            return history.update([obj[2] for obj in sample(*xs)[3]], "center", t)
+
+        history = policy.ZoneHistory()
+        self.assertFalse(update(0, 0.2, 0.28))
+        self.assertFalse(update(0.5, 0.2))
+        self.assertFalse(update(1, 0.2, 0.27))
+        self.assertFalse(update(1.5, 0.2, 0.249))
+        self.assertTrue(update(2, 0.2, 0.22))
+        history.reset()
+        self.assertFalse(update(3, 0.29, 0.35))
+        self.assertFalse(update(3.5, 0.21))
+        self.assertFalse(update(4, 0.21, 0.32))
+        self.assertFalse(update(5.5, 0.21))
+        self.assertFalse(update(6.5, 0.21))
+
+    def test_history_is_bounded_and_matches_only_similar_boxes(self):
+        history = policy.ZoneHistory()
+        history.update([(0.22, 0.1, 0.34, 0.7)], "center", 0)
+        self.assertFalse(history.update([(0.205, 0.2, 0.215, 0.22)], "center", 0.5))
+        self.assertFalse(history.update([(0.2, 0.1, 0.3, 0.8)] * 300, "center", 1))
+        self.assertFalse(history.tracks)
+        self.assertFalse(history.update([(0.1, 0.1, 0.2, 0.8)], "center", 1.5))
 
     async def test_zone_edges_and_secondary_target(self):
         for x, expected in [(0.24, False), (0.25, True), (0.749, True), (0.75, False)]:
@@ -112,6 +162,8 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
                 "vehicle",
                 EOFError(),
                 observation("person", "vehicle"),
+                "person",
+                "person",
                 "person",
                 "person",
                 "person",

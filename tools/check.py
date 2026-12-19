@@ -73,6 +73,7 @@ def check_components():
                         "metrics",
                         "visits",
                         "held_out",
+                        "spatial_suite",
                         "scenes",
                         "scene_wire",
                         "worker",

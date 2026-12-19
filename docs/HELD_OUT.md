@@ -7,6 +7,8 @@ python3 -I tools/check.py
 python3 -B -m tools.ha_lab --pi --held-out
 ```
 
+This page records the pre-tracking results from commit `ec4da5b`. Running this command now uses the current policy on the same v1 fixtures. See the [second held-out evaluation](SPATIAL.md) for the spatial tracker and a comparison on identical observations.
+
 ## What was held out
 
 The original [20-visit replay](VISITS.md) informed the absence rule. This suite uses new background seeds, poses and transition times. It shares the procedural renderer and actor designs with the earlier tests. The 132 generated JPEGs have no digest overlap with either earlier fixture set. The [manifest test](../tests/test_held_out.py) pins the ordered frame hashes, transitions, intervals and duration together. The manifest was fixed before the first inference run.

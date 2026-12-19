@@ -7,7 +7,10 @@ from time import monotonic
 MAX_AGE = 2.0
 LABELS = ("person", "vehicle")
 ZONES = {"full": (0, 1), "left": (0, 0.5), "center": (0.25, 0.75), "right": (0.5, 1)}
-ABSENCE_SECONDS = 1.0
+ABSENCE_SECONDS = 2.0
+MAX_TRACKS = 24
+MAX_STEP = 0.14
+EXIT_MARGIN = 0.006
 COOLDOWN = 2.0
 
 
@@ -16,6 +19,86 @@ def in_zone(box, zone):
     left, right = ZONES[zone]
     x = (box[0] + box[2]) / 2
     return left <= x < right or x == right == 1
+
+
+def distance(previous, current):
+    """Reject unlikely matches before sorting by normalized center distance."""
+    ax, ay, ar, ab = previous
+    bx, by, br, bb = current
+    for a, b in ((ar - ax, br - bx), (ab - ay, bb - by)):
+        if min(a, b) <= 0 or max(a, b) > 2 * min(a, b):
+            return None
+    dx = (ax + ar - bx - br) / 2
+    dy = (ay + ab - by - bb) / 2
+    if abs(dx) <= MAX_STEP and abs(dy) <= 0.1:
+        return dx * dx + dy * dy
+    return None
+
+
+class ZoneHistory:
+    """Short-lived geometry for one class. No IDs or pixels leave the scheduler."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.tracks = []
+        self.pending_exit = False
+
+    def update(self, boxes, zone, now):
+        if len(boxes) > MAX_TRACKS:
+            # Never infer a crossing from a truncated crowd.
+            self.reset()
+            return False
+        left, right = ZONES[zone]
+        # Include outside tracks so a stationary bystander cannot explain an exit.
+        candidates = []
+        previous = [
+            (box, seen) for box, seen in self.tracks if now - seen <= ABSENCE_SECONDS
+        ]
+        for i, (old, _) in enumerate(previous):
+            for j, box in enumerate(boxes):
+                cost = distance(old, box)
+                if cost is not None:
+                    candidates.append((cost, i, j))
+        matches, used = {}, set()
+        for _, i, j in sorted(candidates):
+            if i not in matches and j not in used:
+                matches[i] = j
+                used.add(j)
+
+        ambiguous = set()
+        missing = []
+        crossed = False
+        for i, (old, seen) in enumerate(previous):
+            if not in_zone(old, zone):
+                continue
+            if i in matches:
+                new = boxes[matches[i]]
+                if in_zone(new, zone):
+                    continue
+                x = (new[0] + new[2]) / 2
+                if x <= left - EXIT_MARGIN or x >= right + EXIT_MARGIN:
+                    crossed = True
+                    continue
+                ambiguous.add(matches[i])
+            # A brief disappearance or boundary jitter is ambiguous.
+            missing.append((old, seen))
+        self.tracks = [
+            (box, now) for j, box in enumerate(boxes) if j not in ambiguous
+        ] + missing
+        if len(self.tracks) > MAX_TRACKS:
+            self.reset()
+            return False
+        if any(in_zone(b, zone) for b in boxes):
+            self.pending_exit = False
+        elif crossed:
+            # Wait for any other unseen occupants to return, cross or age out.
+            self.pending_exit = True
+        if self.pending_exit and not missing:
+            self.pending_exit = False
+            return True
+        return False
 
 
 def validate(result):
@@ -53,6 +136,7 @@ class Scheduler:
             raise ValueError("Unknown alert zone")
         self.zone = zone
         self.cooldown_until = {}
+        self.history = {kind: ZoneHistory() for kind in LABELS}
         self.capture = capture
         self.infer = infer
         self.notify = notify
@@ -118,6 +202,8 @@ class Scheduler:
         # An outage never establishes absence. Restart any timed grace period.
         if self.zone != "full":
             self.active = dict.fromkeys(self.active)
+            for history in self.history.values():
+                history.reset()
         self.notify(None, ())
 
     async def produce(self):
@@ -141,10 +227,14 @@ class Scheduler:
 
     def arrivals(self, objects, start):
         """Advance only on valid samples. Keep the original full-frame policy."""
-        present = {kind for kind, _, box in objects if in_zone(box, self.zone)}
+
         arrivals = []
         for kind in LABELS:
-            if kind in present:
+            boxes = [box for label, _, box in objects if label == kind]
+            exited = self.zone != "full" and self.history[kind].update(
+                boxes, self.zone, start
+            )
+            if any(in_zone(box, self.zone) for box in boxes):
                 if kind not in self.active:
                     if start < self.cooldown_until.get(kind, 0):
                         continue
@@ -154,7 +244,9 @@ class Scheduler:
                 self.active[kind] = None
             elif kind in self.active:
                 first_miss = self.active[kind]
-                if first_miss is None:
+                if exited:
+                    del self.active[kind]
+                elif first_miss is None:
                     self.active[kind] = start
                 elif self.zone == "full" or start - first_miss >= ABSENCE_SECONDS:
                     del self.active[kind]
