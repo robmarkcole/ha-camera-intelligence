@@ -1,0 +1,77 @@
+"""Single-flight scripted lab worker and binary protocol. No sockets or files."""
+
+import hashlib
+import resource
+import struct
+import sys
+import time
+
+# SHA-256 of the six synthetic JPEGs generated in the pinned dev environment.
+# Adjacent pairs represent two different scripted labels at the same size.
+FIXTURES = (
+    "a177dfb0eba7e12f3303c7e074d6276a3afd48b06c1bdcb21e5b89bf500b0fa7",
+    "0bec17cce7077840c688e1a73366465725f640a889d99438ac81ced412f66038",
+    "1af25112435cdef9913102370ecb42ed069d8fdd807008df5f30eb997854f4ad",
+    "678d00b5c95ca30730147711d9014c7d325688784abce349b4548cabb5f1d32c",
+    "14512df80858a80190f8f97166d84439b95c95e0f6e3a80e75f6b062ea3f1106",
+    "e2216f315af414057286cab6f35b94d457792424b26b60ccacc7f5f5e4deba14",
+)
+LABELS = ("person", "vehicle")
+MAX_BYTES = 512 * 1024
+REQUEST = struct.Struct("!II")
+REPLY = struct.Struct("!IBBQQI")
+READY = b"LAB1"
+
+
+def identify(frame):
+    if not 0 < len(frame) <= MAX_BYTES:
+        raise ValueError("Invalid size")
+    digest = hashlib.sha256(frame).hexdigest()
+    if digest not in FIXTURES:
+        raise ValueError("Unknown synthetic fixture")
+    return FIXTURES.index(digest)
+
+
+def request(sequence, frame, expected):
+    if identify(frame) != expected:
+        raise ValueError("Wrong frame")
+    return REQUEST.pack(sequence, len(frame)) + frame
+
+
+def response(packet, sequence, expected):
+    returned, fixture, label, service, cpu, rss = REPLY.unpack(packet)
+    if (
+        returned != sequence
+        or fixture != expected
+        or fixture >= len(FIXTURES)
+        or label != fixture % 2
+    ):
+        raise ValueError("Unexpected reply")
+    return LABELS[label], service, cpu, rss
+
+
+def serve(source, sink):
+    sink.write(READY)
+    sink.flush()
+    previous = 0
+    while header := source.read(REQUEST.size):
+        sequence, length = REQUEST.unpack(header)
+        if sequence != previous + 1 or not 0 < length <= MAX_BYTES:
+            raise ValueError("Invalid request")
+        previous = sequence
+        frame = source.read(length)
+        if len(frame) != length:
+            raise EOFError("Truncated frame")
+        start = time.perf_counter_ns()
+        cpu_start = time.process_time_ns()
+        fixture = identify(frame)
+        label = fixture % 2
+        cpu = time.process_time_ns() - cpu_start
+        service = time.perf_counter_ns() - start
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        sink.write(REPLY.pack(sequence, fixture, label, service, cpu, peak))
+        sink.flush()
+
+
+if __name__ == "__main__":
+    serve(sys.stdin.buffer, sys.stdout.buffer)

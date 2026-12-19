@@ -10,6 +10,10 @@ Use Apache-2.0 for original project code. No runtime model, weights, training co
 | `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` | [MIT](https://github.com/actions/checkout/blob/3d3c42e5aac5ba805825da76410c181273ba90b1/LICENSE). Read-only checkout in CI only. |
 | `ghcr.io/home-assistant/home-assistant@sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d` | [Core 2026.12.2](https://github.com/home-assistant/core/blob/2026.12.2/LICENSE.md) under Apache-2.0. Unmodified upstream development environment only. Use its bundled [Pillow 13.0.0](https://github.com/python-pillow/Pillow/blob/13.0.0/LICENSE) (MIT-CMU per image metadata) for synthetic frames. No image distribution or blanket approval of bundled components. |
 
+## Operator-provided Pi lab environment
+
+The lab uses installed OpenSSH (client tested with 10.3p1) and the Pi operating system's Bubblewrap (tested with 0.12.0) as external commands. OpenSSH carries standard streams. Bubblewrap creates the isolated process. Check the operating system packages' own copyright and license notices. These tools are neither bundled nor linked into the worker. No downloads, new Python packages or model artifacts are needed. This decision covers running the lab only. Packaging either utility would require a separate distribution review.
+
 ## Held for review
 
 RF-DETR Nano is the sole planned detector. Before even downloading weights into a project workflow, record the exact source and checkpoint licenses separately. Review base weights, dataset terms, export and quantization tools, calibration data, inference runtime, native libraries and transitive dependencies. A permissive code license alone cannot authorize a model. No auto-downloads, telemetry, gated assets or mandatory keys.

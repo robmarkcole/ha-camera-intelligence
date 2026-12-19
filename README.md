@@ -2,7 +2,7 @@
 
 Local person and vehicle alerts for Home Assistant, with inference on a separate machine. Home Assistant will own cameras, credentials and automations. A paired worker will process selected snapshots and return observations.
 
-**Foundation only.** The disposable development test exercises the Home Assistant camera API and event bus. Its worker is scripted. There is no installable integration, trained detector or Pi service yet.
+**Foundation only.** Disposable development tests exercise the Home Assistant camera API and event bus, either locally or through a temporary scripted worker on a Raspberry Pi 5. There is no installable integration, trained detector or persistent Pi service yet.
 
 ## Start here
 
@@ -27,6 +27,10 @@ python3 tools/dev_ha.py
 A disposable Core instance creates a synthetic camera. The test retrieves a generated JPEG, checks a marker in a scripted worker and waits for the corresponding event. It reports median and p95 elapsed time over 100 samples after a warm-up. This measures local plumbing only. It excludes network transfer, real inference, arrival delay and phone delivery.
 
 The container has no network, host mounts, published ports or persistent HA config. There is no target selector. **Dev HA only.** Never supply a household instance, camera feed, real configuration, identifiers or private data. See [privacy and incident handling](SECURITY.md).
+
+## Measure the Pi round trip
+
+See [the Pi lab protocol and measured results](docs/PI_LAB.md). The optional lab runs the worker in a separate network namespace over a fresh, verified SSH connection. HA stays offline. Both sides accept only the six generated JPEGs. The benchmark measures snapshot request to matching HA event, including the full image transfer.
 
 ## Project guide
 

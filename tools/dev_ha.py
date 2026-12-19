@@ -20,6 +20,7 @@ def command(socket):
         "-i",
         "--pull=never",
         "--network=none",
+        "--log-driver=none",
         "--read-only",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",

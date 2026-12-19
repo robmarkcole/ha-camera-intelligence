@@ -33,11 +33,11 @@ def check_components():
         for path in (ROOT / folder).glob("*.py"):
             allowed = set(sys.stdlib_module_names)
             if folder == "tools":
-                allowed.add("privacy")
+                allowed.update({"privacy", "tools"})
             if folder == "tests":
-                allowed.add("tools")
-            if path.name == "smoke.py" and folder == "dev":
-                allowed.update({"homeassistant", "PIL"})
+                allowed.update({"tools", "dev"})
+            if folder == "dev" and path.name in ("smoke.py", "benchmark.py"):
+                allowed.update({"homeassistant", "PIL", "smoke", "worker"})
             for node in ast.walk(ast.parse(path.read_text())):
                 if isinstance(node, ast.Import):
                     modules = [item.name for item in node.names]

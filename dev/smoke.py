@@ -7,7 +7,7 @@ import statistics
 import sys
 from time import perf_counter_ns
 
-if sys.argv != ["-"] or __file__ != "<stdin>":
+if __name__ == "__main__" and (sys.argv != ["-"] or __file__ != "<stdin>"):
     raise SystemExit("Use tools/dev_ha.py for the isolated smoke test")
 
 from homeassistant import bootstrap, loader
@@ -54,24 +54,29 @@ async def sample(hass):
     return (end - start) / 1_000_000
 
 
-async def main():
+async def run_core(entity, measure):
     hass = HomeAssistant("/config")
     loader.async_setup(hass)
     hass.config.skip_pip = True
     try:
         if not await bootstrap.async_from_config_dict({"camera": {}}, hass):
             raise RuntimeError("Core setup failed")
-        await hass.data[camera.DATA_COMPONENT].async_add_entities([SyntheticCamera()])
+        await hass.data[camera.DATA_COMPONENT].async_add_entities([entity])
         await hass.async_start()
-        await sample(hass)
-        times = sorted([await sample(hass) for _ in range(100)])
-        print(
-            f"Dev HA synthetic loop, scripted worker, n=100, "
-            f"p50={statistics.median(times):.2f} ms, p95={times[94]:.2f} ms"
-        )
+        await measure(hass)
     finally:
         await hass.async_stop(force=True)
 
 
-logging.disable(logging.CRITICAL)
-asyncio.run(asyncio.wait_for(main(), 60))
+async def smoke(hass):
+    await sample(hass)
+    times = sorted([await sample(hass) for _ in range(100)])
+    print(
+        f"Dev HA synthetic loop, scripted worker, n=100, "
+        f"p50={statistics.median(times):.2f} ms, p95={times[94]:.2f} ms"
+    )
+
+
+if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)
+    asyncio.run(asyncio.wait_for(run_core(SyntheticCamera(), smoke), 60))
