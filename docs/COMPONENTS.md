@@ -26,6 +26,27 @@ The lab uses installed OpenSSH (client tested with 10.3p1) and the Pi operating 
 
 See [the RF-DETR Nano decision](NANO_LICENSES.md) for the exact approved local lab artifacts, license evidence, transitive dependencies and release limits.
 
+## Considered but not adopted
+
+### Supervision and Trackers
+
+**Decision.** Keep both libraries out of the HA integration and Pi worker. Minimize the number of direct and transitive dependencies. Keep the bounded spatial matcher and class visit policy in HA, and run the exported Nano model directly with the [reviewed ONNX stack](NANO_LICENSES.md). Training and evaluation use would require separate approval.
+
+**Overlap.** Supervision provides box overlap calculations, polygon membership, crossing counts, annotations and detection metrics. Its tracked crossings require object IDs and a first observation inside a zone does not count as a crossing. HA should alert on that first observation, suppress repeat alerts when another person joins and preserve occupancy through outages. Supervision removed ByteTrack in 0.31.0. Using its successor would require the separate Trackers package and tuning for 2 Hz sampling.
+
+**Dependency cost.** The investigation used PyPI release metadata for CPython 3.13 on Linux ARM64. Counts include each candidate and its default transitive dependencies, excluding the lab's existing NumPy, Pillow and packaging. The second row includes the first.
+
+| Candidate | Project license | Additional packages | Estimated wheel downloads |
+| --- | --- | ---: | ---: |
+| Supervision 0.34.1 | MIT | 20 | 84.3 MB |
+| Supervision with Trackers 2.7.1 | MIT and Apache-2.0 respectively | 28 | 141.6 MB |
+
+These estimates depend on the versions available at review time. Installed size, memory and latency were not measured. Supervision brings SciPy, Matplotlib and PyAV. Trackers adds OpenCV. Before adoption, review the exact wheels, including FFmpeg and codec terms in PyAV and FFmpeg and Qt notices in Linux OpenCV builds. The top-level licenses alone cannot settle redistribution rights.
+
+**When to reconsider.** In the [2 Hz synthetic replay](SPATIAL.md#raspberry-pi-5-results), 83 of 96 visits triggered an alert, covering every visit with a matching in-zone detection. Of the 13 remaining visits, one fell between samples and 12 had no matching in-zone detection. The run produced one duplicate and zero false alerts. Neither candidate ran in this test. Investigate detection confidence and zone rejection first. Revisit a tracker if missed associations or duplicate alerts become a material problem. Compare on the same observations and report visit recall, duplicates, false alerts and arrival latency alongside dependency cost.
+
+Supervision's annotations and standard detection metrics may be useful in a [separate training environment](../ROADMAP.md#personalization-without-a-cloud-dependency). Keep visit scoring independent so it still measures alerts delivered by HA.
+
 ## Held for review
 
 RF-DETR Nano is the sole planned detector. Before downloading any other weights into a project workflow, record the exact source and checkpoint licenses separately. Review base weights, dataset terms, export and quantization tools, calibration data, inference runtime, native libraries and transitive dependencies. A permissive code license alone cannot authorize a model. No auto-downloads, telemetry, gated assets or mandatory keys.

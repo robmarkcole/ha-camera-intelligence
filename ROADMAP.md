@@ -28,6 +28,8 @@ Provisional product targets are p95 under two seconds from arrival to HA event, 
 
 First try thresholds, zones, schedule and cooldown changes using replay. Compare those with targeted fine-tuning using hard negatives, missed visits and confirmed positives. Keep a generic validation set to detect regressions. Split by visit and date before augmentation to avoid leakage between adjacent frames. Promote only if the held-out improvement justifies latency, memory and false-alert costs. Retain a known-good model for one-step rollback.
 
+Explore an optional, separately pinned environment for training, export and model evaluation. Keep its packages out of HA, the Pi worker and the offline checks. Review the training stack independently, including [Supervision if required](docs/COMPONENTS.md#supervision-and-trackers). Before testing a candidate ONNX export on the worker, verify its provenance, rights, hash and compatibility with the existing runtime. The [current inference approval](docs/NANO_LICENSES.md) covers only the listed lab artifacts.
+
 The default remains memory-only processing. Any future collection requires a separate consent, retention and deletion design. Consider local training and an optional interactive Colab notebook with manual transfer of a minimal, reviewed synthetic archive. Optional Drive transfer would be user-initiated and limited to that archive. No background sync, project-held credentials or automatic uploads. No datasets, outputs or trained weights in Git. Development and demonstrations always use generated data.
 
 ## Agent interface
