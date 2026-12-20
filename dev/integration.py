@@ -128,6 +128,7 @@ async def exercise(hass, entity, reader, scripted, disconnect, seconds):
     entry = result["result"]
     await until(lambda: entry.state == ConfigEntryState.LOADED)
     runtime = entry.runtime_data
+    assert not runtime.adaptive
     await until(lambda: runtime.completed >= 6)
     assert hass.states.is_state(CONNECTED, "on")
     assert hass.states.get(LATENCY).attributes["target_hz"] == 2
@@ -184,7 +185,8 @@ async def exercise(hass, entity, reader, scripted, disconnect, seconds):
     options = await entries.options.async_init(entry.entry_id)
     assert options["type"] == "form"
     await entries.options.async_configure(
-        options["flow_id"], {"baseline": "1", "motion": "off", "zone": "right"}
+        options["flow_id"],
+        {"baseline": "1", "motion": "off", "zone": "right", "adaptive": "3"},
     )
     await until(
         lambda: (
@@ -196,7 +198,7 @@ async def exercise(hass, entity, reader, scripted, disconnect, seconds):
     updated = entry.runtime_data
     hass.states.async_set(MOTION, "on")
     await until(lambda: updated.completed >= 2)
-    assert updated.rate == 1 and updated.zone == "right"
+    assert updated.adaptive and updated.rate == 1 and updated.zone == "right"
     unloaded = await entries.async_unload(entry.entry_id)
     assert unloaded
     assert updated.task.done()

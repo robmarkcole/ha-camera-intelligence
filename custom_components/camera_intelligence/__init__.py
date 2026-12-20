@@ -24,6 +24,7 @@ async def async_setup_entry(hass, entry):
         or zone not in ZONES
         or entry.data.get("camera") != CAMERA
         or entry.options.get("baseline") not in ("1", "2")
+        or entry.options.get("adaptive", "off") not in ("off", "3")
         or entry.options.get("motion") not in ("off", "2", "4")
     ):
         return False
@@ -87,6 +88,7 @@ async def async_setup_entry(hass, entry):
         int(entry.options["baseline"]),
         0 if motion == "off" else int(motion),
         zone=zone,
+        adaptive=entry.options.get("adaptive") == "3",
     )
     entry.runtime_data = runtime
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

@@ -29,8 +29,11 @@ The launcher places the reviewed component in the container's temporary config a
 | Alert zone | Full, left, center or right | Full |
 | Baseline samples per second | 1 or 2 | 2 |
 | Motion samples per second | Off, 2 or 4 | 4 |
+| Samples per second after an uncertain detection | Off or 3 | Off |
 
 An on transition of the synthetic motion sensor wakes sampling immediately when it increases the rate. An off transition restores baseline. The scheduler never lowers the configured baseline during motion. Only one inference runs at a time. Each new capture replaces an older pending frame. The two-second deadline starts before HA retrieval and includes queue time. A camera read has its own one-second timeout. Faults invalidate queued work, mark availability offline and back off from half a second to four seconds. A cancelled exchange drains its late reply without publishing it.
+
+Enable [adaptive sampling](ADAPTIVE.md) to request three follow-up captures at 3 Hz when a candidate needs confirmation. A two-second cooldown limits repeated bursts. The higher of the motion and adaptive rates wins. The latency sensor exposes `adaptive`, `bursts` and `burst_captures` alongside `target_hz`. The latter is the target for the next request. An outage cancels the burst and retry backoff still applies.
 
 The supervisor launches the selected worker over fresh verified SSH, with forwarding disabled. The Pi remains in an isolated network namespace and receives only the pinned artifacts and generated frames. Requests are correlated across worker restarts. This lab pairing depends on the operator's existing verified SSH trust. Product enrollment and key revocation remain separate work.
 

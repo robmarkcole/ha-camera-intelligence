@@ -331,6 +331,124 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
             await task
         self.assertTrue(cancelled.is_set())
 
+    async def test_new_weak_detection_temporarily_raises_rate(self):
+        weak = ("person", 0.25, 10, [("person", 0.25, (0, 0, 1, 1))])
+        self.runtime.adaptive = True
+        await self.process(weak)
+        self.assertEqual(self.received[-1][1], ())
+        self.assertEqual(self.runtime.rate, 3)
+        self.assertEqual(self.runtime.diagnostics()["bursts"], 1)
+
+    async def test_strong_empty_and_confirmed_samples_leave_rate_unchanged(self):
+        self.runtime.adaptive = True
+        await self.process(observation())
+        self.now = 0.5
+        await self.process(observation("person"))
+        self.now = 1
+        await self.process(("person", 0.4, 10, [("person", 0.4, (0, 0.1, 0.5, 0.9))]))
+        self.assertEqual(self.runtime.rate, 2)
+        self.assertEqual(self.runtime.bursts, 0)
+
+    async def test_weak_secondary_can_accelerate_without_publishing_it(self):
+        self.runtime.adaptive = True
+        mixed = observation("vehicle")
+        mixed[3].append(("person", 0.25, (0, 0, 1, 1)))
+        await self.process(mixed)
+        self.assertEqual(self.runtime.rate, 3)
+        self.assertEqual(self.received[-1][1], ("vehicle",))
+        self.assertEqual(len(self.received[-1][0][2]), 1)
+        self.runtime.fail()
+        self.assertEqual(self.runtime.rate, 2)
+        self.runtime.set_motion(True)
+        self.assertEqual(self.runtime.next_request(0), self.runtime.retry_at)
+        self.assertGreater(self.runtime.retry_at, self.now)
+
+    async def test_weak_reply_behind_newer_capture_does_not_trigger(self):
+        self.runtime.adaptive = True
+
+        async def infer(image):
+            if image == "first":
+                self.runtime.offer(0, "newer")
+                return ("person", 0.4, 10, [("person", 0.4, (0, 0, 1, 1))])
+            return observation()
+
+        self.runtime.infer = infer
+        await self.process("first")
+        self.assertEqual(self.runtime.completed, 2)
+        self.assertEqual(self.runtime.bursts, 0)
+
+    async def test_producer_reschedules_wait_and_returns_to_baseline(self):
+        # The first reply arrives 100 ms into a 500 ms wait. Simulate subsequent
+        # timeouts without sleeping or depending on the test machine's speed.
+        runtime = self.runtime
+        runtime.adaptive = True
+        starts = []
+        waits = []
+
+        async def capture():
+            starts.append(self.now)
+            if len(starts) == 5:
+                raise asyncio.CancelledError
+            return "none"
+
+        async def wait_for(job, timeout):
+            if timeout == 1:
+                return await job
+            job.close()
+            waits.append(timeout)
+            if len(waits) == 1:
+                self.now += 0.1
+                runtime.request_burst(starts[0])
+            else:
+                self.now += timeout
+                raise TimeoutError
+
+        runtime.capture = capture
+        with patch.object(policy.asyncio, "wait_for", wait_for):
+            with self.assertRaises(asyncio.CancelledError):
+                await runtime.produce()
+        self.assertAlmostEqual(waits[0], 0.5)
+        self.assertAlmostEqual(waits[1], 1 / 3 - 0.1)
+        for t, expected in zip(starts, [0, 1 / 3, 2 / 3, 1, 1.5], strict=True):
+            self.assertAlmostEqual(t, expected)
+
+    def test_burst_deadlines_limit_and_cooldown(self):
+        runtime = self.runtime
+        runtime.adaptive = True
+        runtime.request_burst(0)
+        for index in range(1, 4):
+            self.assertEqual(runtime.rate, 3)
+            self.assertAlmostEqual(runtime.next_request((index - 1) / 3), index / 3)
+            runtime.begin_capture(index / 3)
+            runtime.request_burst(index / 3)
+        self.assertEqual(runtime.rate, 2)
+        self.assertEqual(runtime.next_request(1), 1.5)
+        self.assertEqual(runtime.burst_captures, 3)
+        self.assertEqual(runtime.bursts, 1)
+        runtime.request_burst(2.99)
+        self.assertEqual(runtime.rate, 2)
+        runtime.request_burst(3)
+        self.assertEqual(runtime.rate, 3)
+        self.assertEqual(runtime.bursts, 2)
+
+    def test_motion_takes_priority_and_spends_the_same_budget(self):
+        runtime = self.runtime
+        runtime.adaptive = True
+        runtime.request_burst(0)
+        runtime.set_motion(True)
+        self.assertEqual(runtime.rate, 4)
+        self.assertEqual(runtime.next_request(0), 0)
+        runtime.begin_capture(0.1)
+        runtime.set_motion(False)
+        self.assertEqual(runtime.rate, 3)
+        runtime.begin_capture(0.5)
+        runtime.begin_capture(0.9)
+        self.assertEqual(runtime.burst_captures, 2)
+        self.assertEqual(runtime.rate, 2)
+        runtime.set_motion(True)
+        runtime.request_burst(4)
+        self.assertEqual(runtime.bursts, 1)
+
     async def test_two_samples_and_no_unconfirmed_payload(self):
         weak = ("person", 0.4, (0.3, 0.2, 0.4, 0.8))
         other = ("person", 0.3, (0.6, 0.2, 0.7, 0.8))
@@ -338,6 +456,7 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
             self.now = i / 2
             await self.process(("person", 0.4, 10, boxes))
         self.assertEqual(self.runtime.errors, 0)
+        self.assertEqual(self.runtime.bursts, 0)
         self.assertEqual(self.received[0], (("none", 0.0, []), ()))
         self.assertEqual(self.received[1], (("person", 0.4, [weak]), ("person",)))
         self.assertEqual(self.received[2][1], ())

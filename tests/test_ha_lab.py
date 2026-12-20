@@ -39,6 +39,20 @@ class LabBoundaryTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             ha_lab.core_command("tcp://fixture", False, False, 0)
 
+    def test_adaptive_only_for_confidence_replay(self):
+        args = ("unix:///fixture.sock", False, False, 0)
+        for version in (False, "v1", "v2"):
+            with self.assertRaises(ValueError):
+                ha_lab.core_command(
+                    *args, scenes=True, visits=True, held_out=version, adaptive=True
+                )
+        for adaptive in (False, True):
+            cmd = ha_lab.core_command(
+                *args, scenes=True, visits=True, held_out="v3", adaptive=adaptive
+            )
+            self.assertIn(f"ADAPTIVE = 2, 'v3', {adaptive}", cmd[-2])
+            self.assertIn("--network=none", cmd)
+
     def test_unknown_content_never_forwarded(self):
         relay = ha_lab.Relay(None, False)
         with self.assertRaises(ValueError):

@@ -15,6 +15,9 @@ COOLDOWN = 2.0
 CANDIDATE = 0.25
 IMMEDIATE = 0.5
 CONFIRM_SECONDS = 1.25
+BURST_HZ = 3
+BURST_CAPTURES = 3
+BURST_COOLDOWN = 2.0
 
 
 def in_zone(box, zone):
@@ -169,7 +172,16 @@ def validate(result):
 
 class Scheduler:
     def __init__(
-        self, capture, infer, notify, baseline, motion, clock=monotonic, *, zone="full"
+        self,
+        capture,
+        infer,
+        notify,
+        baseline,
+        motion,
+        clock=monotonic,
+        *,
+        zone="full",
+        adaptive=False,
     ):
         if zone not in ZONES:
             raise ValueError("Unknown alert zone")
@@ -183,7 +195,12 @@ class Scheduler:
         self.clock = clock
         self.baseline = baseline
         self.motion = motion
-        self.rate = baseline
+        self.motion_rate = 0
+        self.motion_wake = False
+        self.adaptive = adaptive
+        self.burst_remaining = 0
+        self.burst_after = 0
+        self.bursts = self.burst_captures = 0
         self.changed = asyncio.Event()
         self.frames = asyncio.Queue(maxsize=1)
         self.online = False
@@ -202,6 +219,9 @@ class Scheduler:
         return {
             "online": self.online,
             "target_hz": self.rate,
+            "adaptive": self.adaptive,
+            "bursts": self.bursts,
+            "burst_captures": self.burst_captures,
             "captured": self.captured,
             "completed": self.completed,
             "replaced": self.replaced,
@@ -213,11 +233,39 @@ class Scheduler:
             "queue_ms": self.queue_ms,
         }
 
+    def _target_hz(self):
+        return max(
+            self.baseline, self.motion_rate, BURST_HZ if self.burst_remaining else 0
+        )
+
+    rate = property(_target_hz)
+
     def set_motion(self, enabled):
-        rate = max(self.motion, self.baseline) if enabled else self.baseline
-        if self.rate != rate:
-            self.rate = rate
+        prior = self.rate
+        self.motion_rate = self.motion if enabled else 0
+        if self.rate != prior:
+            self.motion_wake = self.rate > prior
             self.changed.set()
+
+    def request_burst(self, start):
+        """Spend a fixed budget without extending it on repeated uncertainty."""
+        if self.adaptive and self.rate < BURST_HZ and start >= self.burst_after:
+            self.burst_remaining = BURST_CAPTURES
+            self.bursts += 1
+            self.changed.set()
+
+    def begin_capture(self, start):
+        self.motion_wake = False
+        if self.burst_remaining:
+            self.burst_captures += self.rate == BURST_HZ
+            self.burst_remaining -= 1
+            if not self.burst_remaining:
+                self.burst_after = start + BURST_COOLDOWN
+
+    def next_request(self, previous):
+        if previous is None or self.motion_wake:
+            return self.retry_at
+        return max(self.retry_at, previous + 1 / self.rate)
 
     def offer(self, start, image):
         self.captured += 1
@@ -232,10 +280,12 @@ class Scheduler:
             self.timeouts += 1
         self.online = False
         self.confirmation.reset()
+        self.burst_remaining = 0
         self.generation += 1
         self.errors += 1
         self.failures += 1
         self.retry_at = self.clock() + min(4, 0.5 * 2 ** min(self.failures - 1, 3))
+        self.changed.set()
         if not self.frames.empty():
             self.frames.get_nowait()
             self.frames.task_done()
@@ -248,23 +298,29 @@ class Scheduler:
         self.notify(None, ())
 
     async def produce(self):
+        previous = None
         while True:
             self.changed.clear()
             start = self.clock()
-            if start >= self.retry_at:
-                generation = self.generation
+            delay = self.next_request(previous) - start
+            if delay > 0:
+                # Recalculate from the last request on a confidence or motion change.
+                # A fast reply must not cause an immediate, extra capture.
                 try:
-                    image = await asyncio.wait_for(self.capture(), timeout=1)
-                except (OSError, ValueError, RuntimeError) as exc:
-                    self.fail(exc)
-                else:
-                    if generation == self.generation:
-                        self.offer(start, image)
-            delay = max(self.retry_at, start + 1 / self.rate) - self.clock()
+                    await asyncio.wait_for(self.changed.wait(), delay)
+                except TimeoutError:
+                    pass
+                continue
+            self.begin_capture(start)
+            previous = start
+            generation = self.generation
             try:
-                await asyncio.wait_for(self.changed.wait(), max(0, delay))
-            except TimeoutError:
-                pass
+                image = await asyncio.wait_for(self.capture(), timeout=1)
+            except (OSError, ValueError, RuntimeError) as exc:
+                self.fail(exc)
+            else:
+                if generation == self.generation:
+                    self.offer(start, image)
 
     def arrivals(self, objects, start):
         """Advance only on valid samples. Keep the original full-frame policy."""
@@ -321,6 +377,9 @@ class Scheduler:
                 last_capture = number
                 confirmed = self.confirmation.filter(objects, start)
                 if len(confirmed) != len(objects):
+                    # A queued newer capture is already a follow-up.
+                    if number == self.captured:
+                        self.request_burst(start)
                     if confirmed:
                         label, score, _ = max(confirmed, key=lambda obj: obj[1])
                     else:
@@ -344,6 +403,7 @@ class Scheduler:
                 tasks.create_task(self.consume())
         finally:
             self.online = False
+            self.burst_remaining = 0
             if not self.frames.empty():
                 self.frames.get_nowait()
                 self.frames.task_done()

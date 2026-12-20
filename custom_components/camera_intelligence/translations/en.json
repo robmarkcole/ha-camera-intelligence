@@ -9,6 +9,7 @@
           "camera": "Development camera",
           "zone": "Alert zone",
           "baseline": "Baseline samples per second",
+          "adaptive": "Samples per second after an uncertain detection",
           "motion": "Samples per second during motion"
         }
       }
@@ -25,6 +26,7 @@
         "data": {
           "zone": "Alert zone",
           "baseline": "Baseline samples per second",
+          "adaptive": "Samples per second after an uncertain detection",
           "motion": "Samples per second during motion"
         }
       }

@@ -28,12 +28,15 @@ def core_command(
     visits=False,
     visit_hz=2,
     held_out=False,
+    adaptive=False,
 ):
     source = "import pathlib, sys\nsys.path[:0] = ['/tmp','/config']\n"
     files = {
         "/tmp/" + name: pi_bench.DEV / name
         for name in ("smoke.py", "worker.py", "benchmark.py", "scene_wire.py")
     }
+    if adaptive and held_out != "v3":
+        raise ValueError("Adaptive sampling requires the confidence replay")
     if visit_hz not in (1, 2) or (not visits and visit_hz != 2):
         raise ValueError("Invalid visit rate")
     if held_out:
@@ -66,7 +69,9 @@ def core_command(
     for location, path in files.items():
         source += f"p = pathlib.Path({location!r})\np.parent.mkdir(parents=True, exist_ok=True)\np.write_text({path.read_text()!r})\n"
     source += f"SCRIPTED, DISCONNECT, SECONDS, VISITS = {scripted!r}, {disconnect!r}, {seconds!r}, {visits!r}\n"
-    source += f"VISIT_HZ, HELD_OUT = {visit_hz!r}, {held_out!r}\n"
+    source += (
+        f"VISIT_HZ, HELD_OUT, ADAPTIVE = {visit_hz!r}, {held_out!r}, {adaptive!r}\n"
+    )
     return [
         *dev_ha.command(socket)[:-1],
         "-c",
@@ -195,6 +200,7 @@ def run(
     visits=False,
     visit_hz=2,
     held_out=False,
+    adaptive=False,
 ):
     command = core_command(
         pi_bench.local_socket(),
@@ -205,6 +211,7 @@ def run(
         visits=visits,
         visit_hz=visit_hz,
         held_out=held_out,
+        adaptive=adaptive,
     )
     relay = Relay(target, disconnect, scenes=scenes, visits=visits, held_out=held_out)
     with relay.stack, ExitStack() as stack:
@@ -259,6 +266,11 @@ if __name__ == "__main__":
         default=0,
         help="Additional steady sampling after the scenario",
     )
+    parser.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="Use 3 Hz bursts on uncertainty during the v3 replay",
+    )
     replay = parser.add_mutually_exclusive_group()
     replay.add_argument(
         "--held-out",
@@ -281,6 +293,8 @@ if __name__ == "__main__":
         help="Measure annotated scene accuracy on the Pi",
     )
     args = parser.parse_args()
+    if args.adaptive and args.held_out != "v3":
+        sys.exit("Use --adaptive with --pi --held-out v3")
     if (args.scenes or args.visits or args.held_out) and (
         not args.pi or args.disconnect or args.seconds
     ):
@@ -307,6 +321,7 @@ if __name__ == "__main__":
                     visits=bool(args.visits) or bool(args.held_out),
                     held_out=args.held_out or False,
                     visit_hz=args.visits or 2,
+                    adaptive=args.adaptive,
                 ),
                 indent=2,
             )

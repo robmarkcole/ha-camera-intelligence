@@ -21,6 +21,9 @@ def settings(defaults):
         probatio.Required("baseline", default=defaults.get("baseline", "2")): choices(
             ["1", "2"]
         ),
+        probatio.Required("adaptive", default=defaults.get("adaptive", "off")): choices(
+            ["off", "3"]
+        ),
         probatio.Required("motion", default=defaults.get("motion", "4")): choices(
             ["off", "2", "4"]
         ),
@@ -58,7 +61,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 title="Camera Intelligence",
                 data={"camera": CAMERA},
                 options={
-                    key: user_input[key] for key in ("baseline", "motion", "zone")
+                    key: user_input[key]
+                    for key in ("baseline", "motion", "zone", "adaptive")
                 },
             )
         return self.async_show_form(

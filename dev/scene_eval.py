@@ -244,6 +244,7 @@ class VisitCamera(SyntheticCamera):
 
     origin = None
     finished = False
+    runtime = None
 
     async def async_camera_image(self, width=None, height=None):
         if self.finished:
@@ -256,6 +257,8 @@ class VisitCamera(SyntheticCamera):
         step = max(0, bisect_right(self.times, elapsed) - 1)
         index, image = self.frames[self.poses[step]]
         self.samples.append((elapsed, index))
+        # Read at capture time. Another request may start before HA gets the reply.
+        self.burst_counts.append(self.runtime.burst_captures if self.runtime else 0)
         return image
 
 
@@ -264,6 +267,7 @@ async def measure_visits(hass, entity, reader):
     transitions, truth = replay.schedule()
     entity.times, entity.poses = zip(*transitions)
     entity.samples = []
+    entity.burst_counts = []
     session = hass.data[LAB] = Evaluation(hass, entity, reader)
     events, results = [], []
     starts = []
@@ -276,10 +280,14 @@ async def measure_visits(hass, entity, reader):
             "baseline": str(globals()["VISIT_HZ"]),
             "motion": "off",
             "zone": "center",
+            "adaptive": "3" if globals()["ADAPTIVE"] else "off",
         },
     )
     entry = result["result"]
     runtime = entry.runtime_data
+    entity.runtime = runtime
+    if runtime.adaptive != globals()["ADAPTIVE"]:
+        raise ValueError("Unexpected sampling mode")
 
     @callback
     def observed(event):
@@ -288,7 +296,9 @@ async def measure_visits(hass, entity, reader):
 
     @callback
     def arrived(event):
-        events.append((monotonic(), session.sequence, event.data))
+        # A queued frame can already be in flight while this callback runs.
+        # Only completed observations can have emitted an arrival.
+        events.append((monotonic(), runtime.completed, event.data))
 
     remove = hass.bus.async_listen(OBSERVATION, observed)
     remove_detection = hass.bus.async_listen(DETECTION, arrived)
@@ -403,6 +413,22 @@ async def measure_visits(hass, entity, reader):
         )
         for kind, start, end in truth
     )
+    if fresh:
+        intervals = []
+        for i, (t, _) in enumerate(entity.samples):
+            if (
+                i
+                and 0 <= t < replay.DURATION
+                and entity.burst_counts[i] > entity.burst_counts[i - 1]
+            ):
+                intervals.append((starts[i] - starts[i - 1]) * 1000)
+        report["sampling"] = {
+            "adaptive": runtime.adaptive,
+            "bursts": runtime.bursts,
+            "burst_captures": len(intervals),
+            "effective_hz": round(len(service) / replay.DURATION, 3),
+            "burst_interval": metrics.timing(intervals) if intervals else None,
+        }
     report.update(
         {
             "duration_s": round(replay.DURATION, 2),
