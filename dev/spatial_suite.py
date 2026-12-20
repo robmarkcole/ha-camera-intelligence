@@ -106,11 +106,17 @@ def breakdown(truth, alerts):
     """Count visits by street condition and episode, and isolate negative controls."""
     by_condition = {}
     by_episode = {}
+    people_by_scale = {}
     for i, (kind, start, end) in enumerate(truth):
         condition = CONDITIONS[i // 24]
         episode = ("first", "return", "brief")[i % 6 // 2]
         count = sum(label == kind and start <= t < end for label, t, _ in alerts)
-        for table, name in ((by_condition, condition), (by_episode, episode)):
+        groups = [(by_condition, condition), (by_episode, episode)]
+        if kind == "person":
+            # Six visits per street, four sprite heights per condition.
+            scale = ("large", "medium", "small", "distant")[i // 6 % 4]
+            groups.append((people_by_scale, scale))
+        for table, name in groups:
             group = table.setdefault(name, {"visits": 0, "matched": 0, "duplicates": 0})
             group["visits"] += 1
             group["matched"] += count > 0
@@ -118,6 +124,7 @@ def breakdown(truth, alerts):
     return {
         "by_condition": by_condition,
         "by_episode": by_episode,
+        "people_by_scale": people_by_scale,
         "empty_control_alerts": sum(0 <= t < QUIET for _, t, _ in alerts),
         "outside_control_alerts": sum(
             DURATION - QUIET <= t < DURATION for _, t, _ in alerts

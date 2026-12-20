@@ -20,7 +20,14 @@ DEV = Path(__file__).resolve().parents[1] / "dev"
 
 
 def worker_command(
-    target, mode=None, *, scenes=False, multi=False, visits=False, held_out=False
+    target,
+    mode=None,
+    *,
+    scenes=False,
+    multi=False,
+    visits=False,
+    held_out=False,
+    regions=False,
 ):
     if not re.fullmatch(
         r"(?:[a-zA-Z0-9_][\w.-]*@)?[a-zA-Z0-9][\w.-]*", target, re.ASCII
@@ -36,6 +43,8 @@ def worker_command(
     if held_out not in (False, True, "v1", "v2", "v3"):
         raise ValueError("Unknown visit suite")
     temporal = (multi and not scenes) or held_out == "v3"
+    if regions and not temporal:
+        raise ValueError("Regions require confidence-aware multi-object inference")
     if mode:
         if mode not in nano.MODELS:
             raise ValueError("Unsupported model")
@@ -44,7 +53,8 @@ def worker_command(
             f"pathlib.Path('/tmp/worker.py').write_text({source!r})\n"
             f"pathlib.Path('/tmp/nano.py').write_text({(DEV / 'nano.py').read_text()!r})\n"
             "import worker, nano\n"
-            f"detect, elapsed = nano.load({mode!r}, temporal={temporal!r})\n"
+            f"regions = nano.Regions() if {regions!r} else None\n"
+            f"detect, elapsed = nano.load({mode!r}, temporal={temporal!r}, regions=regions)\n"
             "sys.stdout.buffer.write(struct.pack('!Q', elapsed))\n"
         )
         if scenes or multi:
@@ -60,6 +70,8 @@ def worker_command(
         if held_out == "v3":
             extension = "scene_wire.CONFIDENCE"
         source += f"worker.serve(sys.stdin.buffer, sys.stdout.buffer, detect, {extension}, scenes={scenes!r})"
+        if regions and held_out == "v3":
+            source += "\nsys.stdout.buffer.write(regions.summary())\n"
     remote = [
         "bwrap",
         "--unshare-all",
@@ -185,6 +197,7 @@ def connect(
     multi=False,
     visits=False,
     held_out=False,
+    regions=False,
 ):
     start = time.monotonic()
     peer = stack.enter_context(
@@ -196,6 +209,7 @@ def connect(
                 multi=multi,
                 visits=visits,
                 held_out=held_out,
+                regions=regions,
             ),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -211,6 +225,24 @@ def connect(
     if read_exact(peer.stdout, 4, 15) != b"LAB1":
         raise ValueError("Worker startup failed")
     return peer, load_ms, round((time.monotonic() - start) * 1000, 2)
+
+
+def region_summary(peer, requests):
+    """On clean input EOF only, collect three counters outside the timed loop."""
+    peer.stdin.close()
+    raw = read_exact(peer.stdout, nano.REGION_SUMMARY.size, 10)
+    runs, refined, added = nano.REGION_SUMMARY.unpack(raw)
+    if (
+        peer.wait(timeout=10)
+        or not 0 <= added <= refined <= runs <= (requests + 1) // 2
+    ):
+        raise ValueError("Invalid region summary")
+    return {
+        "requests": requests,
+        "crops": runs,
+        "refined": refined,
+        "below_floor": added,
+    }
 
 
 def local_socket():

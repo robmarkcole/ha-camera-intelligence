@@ -87,11 +87,19 @@ class Relay:
     """Bridge one stream to a verified Pi process, resetting only its sequence on restart."""
 
     def __init__(
-        self, target, disconnect, *, scenes=False, visits=False, held_out=False
+        self,
+        target,
+        disconnect,
+        *,
+        scenes=False,
+        visits=False,
+        held_out=False,
+        regions=False,
     ):
         self.scenes = scenes
         self.visits = visits
         self.held_out = held_out
+        self.regions = regions
         self.target = target
         self.disconnect = disconnect
         self.stack = ExitStack()
@@ -109,6 +117,7 @@ class Relay:
             multi=True,
             visits=self.visits,
             held_out=self.held_out,
+            regions=self.regions,
         )
         self.starts += 1
         self.number = 0
@@ -201,7 +210,10 @@ def run(
     visit_hz=2,
     held_out=False,
     adaptive=False,
+    regions=False,
 ):
+    if regions and (not target or adaptive or (scenes and held_out != "v3")):
+        raise ValueError("Regions require the native Pi lab or fixed v3 replay")
     command = core_command(
         pi_bench.local_socket(),
         target is None,
@@ -213,7 +225,14 @@ def run(
         held_out=held_out,
         adaptive=adaptive,
     )
-    relay = Relay(target, disconnect, scenes=scenes, visits=visits, held_out=held_out)
+    relay = Relay(
+        target,
+        disconnect,
+        scenes=scenes,
+        visits=visits,
+        held_out=held_out,
+        regions=regions,
+    )
     with relay.stack, ExitStack() as stack:
         if target:
             relay.start()
@@ -247,7 +266,12 @@ def run(
         ]
         if len(lines) != 1:
             raise RuntimeError("Missing report")
-        return {**json.loads(lines[0]), "worker_starts": relay.starts}
+        report = json.loads(lines[0])
+        if regions and held_out == "v3":
+            if expected - 1 != report["frames"] + 2:
+                raise ValueError("Incomplete region replay")
+            report["regions"] = pi_bench.region_summary(relay.peer, expected - 1)
+        return {**report, "worker_starts": relay.starts}
 
 
 if __name__ == "__main__":
@@ -271,6 +295,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Use 3 Hz bursts on uncertainty during the v3 replay",
     )
+    parser.add_argument(
+        "--regions",
+        action="store_true",
+        help="Recheck small people on the Pi in the native lab or fixed 2 Hz v3 replay",
+    )
     replay = parser.add_mutually_exclusive_group()
     replay.add_argument(
         "--held-out",
@@ -293,6 +322,14 @@ if __name__ == "__main__":
         help="Measure annotated scene accuracy on the Pi",
     )
     args = parser.parse_args()
+    if args.regions and (
+        not args.pi
+        or args.adaptive
+        or args.scenes
+        or args.visits
+        or args.held_out not in (None, "v3")
+    ):
+        sys.exit("Use --regions with --pi alone or with fixed --held-out v3")
     if args.adaptive and args.held_out != "v3":
         sys.exit("Use --adaptive with --pi --held-out v3")
     if (args.scenes or args.visits or args.held_out) and (
@@ -322,6 +359,7 @@ if __name__ == "__main__":
                     held_out=args.held_out or False,
                     visit_hz=args.visits or 2,
                     adaptive=args.adaptive,
+                    regions=args.regions,
                 ),
                 indent=2,
             )

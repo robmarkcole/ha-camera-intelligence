@@ -176,6 +176,17 @@ class SpatialSuiteTests(unittest.TestCase):
             ],
         )
 
+    def test_person_scale_uses_street_not_condition_or_vehicle_matches(self):
+        _, truth = suite.schedule()
+        alerts = [(k, t, t + 0.3) for k, t, _ in truth if k == "vehicle"]
+        alerts.extend([("person", truth[18][1], truth[18][1] + 0.1)] * 2)
+        groups = suite.breakdown(truth, alerts)["people_by_scale"]
+        self.assertEqual(sum(group["visits"] for group in groups.values()), 48)
+        self.assertEqual(sum(group["matched"] for group in groups.values()), 1)
+        self.assertEqual(
+            groups["distant"], {"visits": 12, "matched": 1, "duplicates": 1}
+        )
+
     def test_breakdown_keeps_false_alerts_out_of_duplicates(self):
         _, truth = suite.schedule()
         alerts = [(kind, t, t + 0.3) for kind, t, _ in truth]

@@ -54,6 +54,8 @@ Run `python3 -B -m tools.ha_lab --pi --held-out v3` for the [confidence and temp
 
 Add `--adaptive` to the v3 command to test [3 Hz bursts after uncertain detections](docs/ADAPTIVE.md). Run v3 once without the flag and once with it to compare actual HA callbacks on the same timeline. The fixed 2 Hz policy remains the default.
 
+Use `python3 -B -m tools.ha_lab --pi --held-out v3 --regions` to [recheck small person candidates at higher resolution](docs/REGIONS.md). This uses the same Nano INT8 worker at fixed 2 Hz. Omit `--regions` for the full-frame control.
+
 ## Measure the Pi round trip
 
 See [the Pi lab protocol and measured results](docs/PI_LAB.md). The optional lab runs the worker in a separate network namespace over a fresh, verified SSH connection. HA stays offline. Both sides accept only the six generated JPEGs. The benchmark measures snapshot request to matching HA event, including the full image transfer.

@@ -37,6 +37,8 @@ Enable [adaptive sampling](ADAPTIVE.md) to request three follow-up captures at 3
 
 The supervisor launches the selected worker over fresh verified SSH, with forwarding disabled. The Pi remains in an isolated network namespace and receives only the pinned artifacts and generated frames. Requests are correlated across worker restarts. This lab pairing depends on the operator's existing verified SSH trust. Product enrollment and key revocation remain separate work.
 
+The optional `--regions` launcher flag lets the paired Pi [recheck small person candidates](REGIONS.md) using the original JPEG. This is a worker startup choice. HA receives the same normalized detection format. The standard native lab uses abstract textures for integration checks. Use the v3 replay to measure person visits.
+
 The [annotated scene evaluation](SCENES.md) is a separate opt-in run. It uses its own pinned 720p fixtures and checks the same observation payload against annotations. It cannot be combined with scripted or disconnect modes.
 
 ## Alert zones
