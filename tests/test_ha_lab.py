@@ -1,0 +1,97 @@
+"""Lab isolation and reconnect tests without HA, network or camera hardware."""
+
+import io
+import os
+import unittest
+from unittest.mock import patch
+
+from dev import scene_wire, worker
+from tools import ha_lab, pi_bench, privacy
+
+
+class LabBoundaryTests(unittest.TestCase):
+    def test_only_reviewed_component_paths_are_allowed(self):
+        prefix = b"custom_components/camera_intelligence/"
+        for suffix in (b"config_flow.py", b"manifest.json", b"translations/en.json"):
+            privacy.check_path(prefix + suffix)
+        for suffix in (
+            b"secrets.json",
+            b"translations/capture.json",
+            b"source.jpg",
+            b"nested/code.py",
+        ):
+            with self.assertRaises(privacy.Blocked):
+                privacy.check_path(prefix + suffix)
+        with self.assertRaises(privacy.Blocked):
+            privacy.check_path(b"custom_components/other/manifest.json")
+
+    def test_dev_core_stays_isolated(self):
+        cmd = ha_lab.core_command("unix:///fixture.sock", False, True, 0)
+        self.assertIn("--network=none", cmd)
+        self.assertIn("--read-only", cmd)
+        self.assertIn("--log-driver=none", cmd)
+        self.assertFalse(
+            any(
+                arg.startswith(("--mount", "--volume", "--publish", "--env"))
+                for arg in cmd
+            )
+        )
+        with self.assertRaises(SystemExit):
+            ha_lab.core_command("tcp://fixture", False, False, 0)
+
+    def test_adaptive_only_for_confidence_replay(self):
+        args = ("unix:///fixture.sock", False, False, 0)
+        for version in (False, "v1", "v2"):
+            with self.assertRaises(ValueError):
+                ha_lab.core_command(
+                    *args, scenes=True, visits=True, held_out=version, adaptive=True
+                )
+        for adaptive in (False, True):
+            cmd = ha_lab.core_command(
+                *args, scenes=True, visits=True, held_out="v3", adaptive=adaptive
+            )
+            self.assertIn(f"ADAPTIVE = 2, 'v3', {adaptive}", cmd[-2])
+            self.assertIn("--network=none", cmd)
+
+    def test_unknown_content_never_forwarded(self):
+        relay = ha_lab.Relay(None, False)
+        with self.assertRaises(ValueError):
+            relay.exchange(1, b"unknown")
+
+    def test_partial_disconnect_and_timeout(self):
+        read, write = os.pipe()
+        with os.fdopen(read, "rb", buffering=0) as reader:
+            with os.fdopen(write, "wb", buffering=0) as writer:
+                with self.assertRaises(TimeoutError):
+                    pi_bench.read_exact(reader, 1, 0.01)
+                writer.write(b"x")
+            with self.assertRaises(EOFError):
+                pi_bench.read_exact(reader, 2, 1)
+
+    @patch("tools.ha_lab.pi_bench.worker_payload", return_value=b"")
+    @patch("tools.ha_lab.worker.identify", return_value=2)
+    def test_restart_discards_triggering_frame(self, identify, payload):
+        relay = ha_lab.Relay("fixture", False)
+        with patch.object(relay, "start") as restart:
+            reply = relay.exchange(5, b"fixture")
+        restart.assert_called_once()
+        with self.assertRaises(ValueError):
+            worker.object_response(reply, 5, 2, scene_wire)
+
+    @patch("tools.ha_lab.pi_bench.worker_payload", return_value=b"")
+    @patch("tools.ha_lab.worker.identify", return_value=2)
+    @patch("tools.ha_lab.pi_bench.upload")
+    @patch("tools.ha_lab.pi_bench.read_exact")
+    def test_relay_validates_before_resequencing(self, read, upload, identify, payload):
+        relay = ha_lab.Relay("fixture", False)
+        relay.peer = type("Peer", (), {"stdin": io.BytesIO(), "stdout": io.BytesIO()})()
+        relay.number = 0
+        read.return_value = worker.NANO_REPLY.pack(
+            1, 2, 0, 10, 1, 1, 1, 1, 1, 1, 1, 0.9
+        ) + scene_wire.pack([(0, 0.9, (0, 0, 1, 1))])
+        reply = relay.exchange(10, b"fixture")
+        self.assertEqual(worker.object_response(reply, 10, 2, scene_wire)[0], "person")
+        stale = relay.exchange(11, b"fixture")
+        with self.assertRaises(ValueError):
+            worker.object_response(stale, 11, 2, scene_wire)
+        self.assertIsNone(relay.peer)

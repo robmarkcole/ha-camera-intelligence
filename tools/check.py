@@ -1,6 +1,7 @@
 """One offline gate for contributors and CI. Run privacy checks first."""
 
 import ast
+import json
 import re
 import subprocess
 import sys
@@ -34,12 +35,28 @@ def check_components():
     pins = set(re.findall(r'"([a-f0-9]{64})"', nano))
     if len(pins) != 5 or any(pin not in review for pin in pins):
         sys.exit("Missing Nano or wheel license evidence")
-    for folder in ("tools", "dev", "tests"):
+    component = "custom_components/camera_intelligence"
+    manifest = json.loads((ROOT / component / "manifest.json").read_text())
+    if (
+        manifest["requirements"] != []
+        or manifest["dependencies"] != ["camera"]
+        or manifest["domain"] != "camera_intelligence"
+        or not manifest["config_flow"]
+    ):
+        sys.exit("Review the development integration manifest")
+    json.loads((ROOT / component / "translations/en.json").read_text())
+    for folder in ("tools", "dev", "tests", component):
         for path in (ROOT / folder).glob("*.py"):
             allowed = set(sys.stdlib_module_names)
+            if folder == component:
+                allowed.update({"homeassistant", "probatio"})
             if folder == "tools":
                 allowed.update({"privacy", "tools"})
-            if folder == "tools" and path.name == "pi_bench.py":
+            if folder == "tools" and path.name in (
+                "pi_bench.py",
+                "ha_lab.py",
+                "export_scenes.py",
+            ):
                 allowed.add("dev")
             if folder == "dev" and path.name == "nano.py":
                 allowed.update({"onnxruntime", "packaging", "numpy", "PIL"})
@@ -47,10 +64,45 @@ def check_components():
                 allowed.update({"tools", "dev"})
             if folder == "dev" and path.name in ("smoke.py", "benchmark.py"):
                 allowed.update({"homeassistant", "PIL", "smoke", "worker"})
+            if folder == "dev" and path.name == "scenes.py":
+                allowed.add("PIL")
+            if folder == "dev" and path.name == "scene_eval.py":
+                allowed.update(
+                    {
+                        "homeassistant",
+                        "metrics",
+                        "visits",
+                        "held_out",
+                        "spatial_suite",
+                        "scenes",
+                        "scene_wire",
+                        "worker",
+                        "smoke",
+                        "custom_components",
+                    }
+                )
+            if folder == "dev" and path.name == "integration.py":
+                allowed.update(
+                    {
+                        "homeassistant",
+                        "benchmark",
+                        "scene_wire",
+                        "smoke",
+                        "worker",
+                        "custom_components",
+                    }
+                )
             for node in ast.walk(ast.parse(path.read_text())):
                 if isinstance(node, ast.Import):
                     modules = [item.name for item in node.names]
                 elif isinstance(node, ast.ImportFrom):
+                    if (
+                        folder == component
+                        and node.level == 1
+                        and node.module
+                        and (path.parent / (node.module + ".py")).is_file()
+                    ):
+                        continue
                     modules = [node.module or ""]
                 else:
                     continue

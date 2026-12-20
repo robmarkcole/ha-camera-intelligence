@@ -13,6 +13,8 @@ MAX_BYTES = 256 * 1024
 ROOT = Path(__file__).resolve().parents[1]
 SPECIAL = {
     "LICENSE",
+    "custom_components/camera_intelligence/manifest.json",
+    "custom_components/camera_intelligence/translations/en.json",
     ".gitignore",
     ".githooks/pre-commit",
     ".githooks/commit-msg",
@@ -78,7 +80,7 @@ def check_path(path):
     scan(path, "path")
     name = path.decode()
     if name not in SPECIAL and not re.fullmatch(
-        r"(?:(?:tools|tests|dev)/[a-z_0-9]+\.py|"
+        r"(?:(?:tools|tests|dev|custom_components/camera_intelligence)/[a-z_0-9]+\.py|"
         r"(?:[\w-]+/)*[\w.-]+\.md|\.github/PULL_REQUEST_TEMPLATE\.md)",
         name,
     ):

@@ -2,7 +2,7 @@
 
 Local person and vehicle alerts for Home Assistant, with inference on a separate machine. Home Assistant will own cameras, credentials and automations. A paired worker will process selected snapshots and return observations.
 
-**Development lab only.** Run a scripted smoke test or real RF-DETR Nano inference through a disposable Raspberry Pi 5 worker. See [720p measurements and stage timings](docs/NANO_LAB.md) and [the model and dependency decision](docs/NANO_LICENSES.md). The repository contains no weights, installable integration or persistent service.
+**Development lab only.** Run a scripted smoke test or real RF-DETR Nano inference through a disposable Raspberry Pi 5 worker. See [720p measurements and stage timings](docs/NANO_LAB.md) and [the model and dependency decision](docs/NANO_LICENSES.md). The native integration is restricted to disposable Core. The repository contains no weights or production service.
 
 ## Start here
 
@@ -27,6 +27,34 @@ python3 tools/dev_ha.py
 A disposable Core instance creates a synthetic camera. The test retrieves a generated JPEG, checks a marker in a scripted worker and waits for the corresponding event. It reports median and p95 elapsed time over 100 samples after a warm-up. This measures local plumbing only. It excludes network transfer, real inference, arrival delay and phone delivery.
 
 The container has no network, host mounts, published ports or persistent HA config. There is no target selector. **Dev HA only.** Never supply a household instance, camera feed, real configuration, identifiers or private data. See [privacy and incident handling](SECURITY.md).
+
+## Exercise the native integration
+
+The [integration lab](docs/INTEGRATION.md) runs the actual HA config and options flows, camera API, event and sensor platforms, and bounded scheduler. Start with the scripted lab after pulling the pinned image.
+
+```sh
+python3 -B -m tools.ha_lab --scripted --disconnect
+```
+
+For a verified lab Pi with [the reviewed artifact directory](docs/NANO_LAB.md#reproduce), use `python3 -B -m tools.ha_lab --pi --seconds 30`. This keeps Nano INT8 warm across requests. Both commands run headlessly, publish no web port and end by unloading the entry.
+
+## Evaluate annotated synthetic scenes
+
+Run `python3 -B -m tools.ha_lab --pi --scenes` in the [reviewed Pi lab](docs/NANO_LAB.md#reproduce). The [64-scene evaluation](docs/SCENES.md) measures object precision, recall and latency through the native HA event bus. It verifies every box delivered to HA and checks person and vehicle arrivals independently. Multi-object observations raised class recall in HA from 68.8% to 85.9% on these generated scenes. The scenes and COCO annotations can be regenerated locally without a Pi.
+
+## Measure zone alerts
+
+Run `python3 -B -m tools.ha_lab --pi --visits` to replay 20 annotated person and vehicle visits in disposable Core. The [visit benchmark](docs/VISITS.md) measures from the synthetic zone crossing through sampling and inference to the HA alert callback. It reports missed visits, duplicate alerts and false alerts separately.
+
+For a separate [72-visit evaluation](docs/HELD_OUT.md), run `python3 -B -m tools.ha_lab --pi --held-out`. This fixes sampling at 2 Hz and includes short returns, longer occlusions, two pedestrians in the same zone and extended negative controls. The replay lasts just over five minutes.
+
+Run `python3 -B -m tools.ha_lab --pi --held-out v2` for the [96-visit spatial tracking benchmark](docs/SPATIAL.md). It compares the previous time-based rule and the new tracker on the same samples. The original suite remains available as `--held-out v1`.
+
+Run `python3 -B -m tools.ha_lab --pi --held-out v3` for the [confidence and temporal confirmation benchmark](docs/CONFIDENCE.md). It compares two confidence policies on identical Pi observations at 2 Hz using 192 new synthetic images. The earlier replays retain their original 0.50 detector cutoff.
+
+Add `--adaptive` to the v3 command to test [3 Hz bursts after uncertain detections](docs/ADAPTIVE.md). Run v3 once without the flag and once with it to compare actual HA callbacks on the same timeline. The fixed 2 Hz policy remains the default.
+
+Use `python3 -B -m tools.ha_lab --pi --held-out v3 --regions` to [recheck small person candidates at higher resolution](docs/REGIONS.md). This uses the same Nano INT8 worker at fixed 2 Hz. Omit `--regions` for the full-frame control.
 
 ## Measure the Pi round trip
 

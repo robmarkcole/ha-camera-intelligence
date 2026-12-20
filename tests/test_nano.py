@@ -40,6 +40,16 @@ class NanoTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pi_bench.worker_command("fixture", "other")
 
+    def test_temporal_floor_retains_negative_logits_only_in_candidate_range(self):
+        for index in range(len(nano.CLASSES)):
+            logits = [-2] * len(nano.CLASSES)
+            self.assertEqual(nano.classify(logits, nano.CANDIDATE)[0], 2)
+            logits[index] = -1
+            self.assertEqual(nano.classify(logits)[0], 2)
+            kind, score = nano.classify(logits, nano.CANDIDATE)
+            self.assertEqual(kind, int(index != 0))
+            self.assertTrue(0.25 < score < 0.5)
+
     def test_labels_and_threshold(self):
         self.assertEqual(nano.classify([0, -1, -1, -1, -1]), (0, 0.5))
         self.assertEqual(nano.classify([-1, -1, -1, 1, -1])[0], 1)
