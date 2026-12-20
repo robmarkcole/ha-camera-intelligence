@@ -19,6 +19,11 @@ import metrics
 import scenes
 import scene_wire
 import worker
+from custom_components.camera_intelligence.scheduler import (
+    Confirmation,
+    Scheduler,
+    in_zone,
+)
 
 from smoke import SyntheticCamera, run_core
 from custom_components.camera_intelligence.const import (
@@ -30,14 +35,17 @@ from custom_components.camera_intelligence.const import (
 )
 
 
+fresh = globals()["HELD_OUT"] == "v3"
 identify = scene_wire.identify
 if globals()["VISITS"]:
     import visits
 
-    if globals()["HELD_OUT"] == "v2":
+    if globals()["HELD_OUT"] == "v2" or fresh:
         import spatial_suite as replay
 
-        identify = scene_wire.identify_spatial
+        identify = (
+            scene_wire.identify_confidence if fresh else scene_wire.identify_spatial
+        )
     elif globals()["HELD_OUT"]:
         import held_out as replay
 
@@ -206,10 +214,14 @@ async def measure(hass, entity, reader):
 def visit_frames():
     frames = {}
     for i, pose in enumerate(replay.fixtures()):
-        frame, annotation = replay.render(scenes, pose)
+        frame, annotation = (
+            replay.render(scenes, pose, fresh=True)
+            if fresh
+            else replay.render(scenes, pose)
+        )
         if identify(frame) != i:
             raise ValueError("Unreviewed visit fixture")
-        if globals()["HELD_OUT"] == "v2":
+        if globals()["HELD_OUT"] == "v2" or fresh:
             replay.validate_pose(pose, annotation["objects"])
             frames[pose] = (i, frame)
             continue
@@ -303,13 +315,16 @@ async def measure_visits(hass, entity, reader):
     origin = entity.origin
     service, inference = [], []
     outside = 0
-    for (elapsed, index), (end, reply, data) in zip(
-        entity.samples, results, strict=True
+    confirmation = Confirmation("center")
+    for start, (elapsed, index), (end, reply, data) in zip(
+        starts, entity.samples, results, strict=True
     ):
         actual, boxes, _, stages = reply
         reported = [
             (obj["label"], obj["score"], tuple(obj["box"])) for obj in data["objects"]
         ]
+        if fresh:
+            boxes = confirmation.filter(boxes, start)
         if index != actual or data["zone"] != "center" or boxes != reported:
             raise ValueError("Mismatched observation")
         if 0 <= elapsed < replay.DURATION:
@@ -340,6 +355,21 @@ async def measure_visits(hass, entity, reader):
     report = visits.score(truth, alerts, metrics.timing)
     if globals()["HELD_OUT"]:
         report.update(replay.breakdown(truth, alerts))
+    if fresh:
+        baseline = Scheduler(None, None, None, 2, 0, zone="center")
+        previous = []
+        evidence = []
+        for start, (t, _), (_, reply, _) in zip(
+            starts, entity.samples, results, strict=True
+        ):
+            boxes = reply[1]
+            strong = [obj for obj in boxes if obj[1] >= 0.5]
+            previous.extend((kind, t, t) for kind in baseline.arrivals(strong, start))
+            evidence.append((t, [(k, s, in_zone(b, "center")) for k, s, b in boxes]))
+        report["evidence"] = replay.evidence_counts(truth, evidence)
+        report["weak_alerts"] = sum(
+            max(obj["score"] for obj in data["objects"]) < 0.5 for _, _, data in events
+        )
     if globals()["HELD_OUT"] == "v2":
         # Score the previous decision rule after unloading, on identical samples.
         samples = (
@@ -349,6 +379,7 @@ async def measure_visits(hass, entity, reader):
             )
         )
         previous = replay.previous_alerts(samples)
+    if globals()["HELD_OUT"] == "v2" or fresh:
         comparison = visits.score(truth, previous, metrics.timing)
         report["previous_policy"] = {
             key: comparison[key]

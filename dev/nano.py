@@ -28,6 +28,7 @@ MODELS = {
 LIMIT = 110_000_000
 CLASSES = (1, 3, 4, 6, 8)
 THRESHOLD = 0.5
+CANDIDATE = 0.25
 
 
 def artifacts(mode):
@@ -61,14 +62,14 @@ def receive(source, digest):
     return verify(data, digest)
 
 
-def classify(scores):
+def classify(scores, threshold=THRESHOLD):
     if len(scores) != len(CLASSES) or not all(math.isfinite(score) for score in scores):
         raise ValueError("Invalid target scores")
     index = max(range(len(scores)), key=scores.__getitem__)
     best = float(scores[index])
     z = math.exp(-abs(best))
     confidence = (1 if best >= 0 else z) / (1 + z)
-    return (2 if confidence < THRESHOLD else int(index != 0)), confidence
+    return (2 if confidence < threshold else int(index != 0)), confidence
 
 
 def target_box(box):
@@ -82,7 +83,7 @@ def target_box(box):
     )
 
 
-def load(mode):
+def load(mode, *, temporal=False):
     if os.environ.get("ORT_DISABLE_TELEMETRY") != "1":
         raise RuntimeError("Telemetry must be disabled before imports")
     packages = Path("/tmp/packages")
@@ -117,6 +118,9 @@ def load(mode):
     if session.get_providers() != ["CPUExecutionProvider"]:
         raise RuntimeError("Unexpected provider")
 
+    threshold = CANDIDATE if temporal else THRESHOLD
+    logit_floor = math.log(threshold / (1 - threshold))
+
     def detect(frame, localized=False):
         start = perf_counter_ns()
         with Image.open(io.BytesIO(frame)) as image:
@@ -138,12 +142,12 @@ def load(mode):
         ):
             raise ValueError("Invalid model output")
         targets = logits[0][:, CLASSES]
-        label, confidence = classify(targets.max(axis=0))
+        label, confidence = classify(targets.max(axis=0), threshold)
         if localized:
             detections = []
-            for index in np.flatnonzero(targets.max(axis=1) >= 0):
-                kind, score = classify(targets[index])
-                if score >= THRESHOLD:
+            for index in np.flatnonzero(targets.max(axis=1) >= logit_floor):
+                kind, score = classify(targets[index], threshold)
+                if score >= threshold:
                     detections.append((kind, score, target_box(boxes[0, index])))
         end = perf_counter_ns()
         result = (

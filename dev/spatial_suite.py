@@ -61,9 +61,21 @@ def fixtures():
     return sorted({pose for _, pose in schedule()[0]})
 
 
-def render(renderer, pose):
+def render(renderer, pose, *, fresh=False):
     i, person, vehicle = pose
     index = 4 * i + int(bool(person)) + 2 * int(bool(vehicle))
+    if fresh:
+        return renderer.render(
+            index,
+            positions=(
+                {0: 160, 1: 281, 2: 370, 3: 417, 4: 349, 5: 387, -1: 156}[person],
+                (1055, 1008, 907, 849)[vehicle],
+            ),
+            street_seed=153047 + i,
+            companion=person in (4, 5),
+            companion_x=156 if person == 5 else 522,
+            mirror=not (i + i // 4) % 2,
+        )
     return renderer.render(
         index,
         positions=(PERSON_X[person], VEHICLE_X[vehicle]),
@@ -133,3 +145,20 @@ def previous_alerts(samples):
                 elif start - active[kind] >= 1:
                     del active[kind]
     return alerts
+
+
+def evidence_counts(truth, samples):
+    """Assign each visit to its strongest same-class evidence before confirmation."""
+    counts = dict.fromkeys(("unsampled", "absent", "outside_only", "weak", "strong"), 0)
+    for kind, start, end in truth:
+        frames = [objects for t, objects in samples if start <= t < end]
+        matches = [(s, inside) for row in frames for k, s, inside in row if k == kind]
+        scores = [s for s, inside in matches if inside]
+        if scores:
+            key = "strong" if max(scores) >= 0.5 else "weak"
+        elif matches:
+            key = "outside_only"
+        else:
+            key = "absent" if frames else "unsampled"
+        counts[key] += 1
+    return counts

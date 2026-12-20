@@ -1,4 +1,4 @@
-"""Freeze the second evaluation independently of the tracker and first replay."""
+"""Freeze the spatial and confidence replays independently of alert policy."""
 
 from collections import Counter
 import hashlib
@@ -31,6 +31,25 @@ class SpatialSuiteTests(unittest.TestCase):
         self.assertEqual(len(set(truth)), 96)
         self.assertTrue(all(a[0] < b[0] for a, b in zip(steps, steps[1:])))
 
+    def test_frozen_confidence_replay(self):
+        hashes = scene_wire.CONFIDENCE_HASHES
+        manifest = [suite.schedule(), suite.DURATION, hashes]
+        self.assertEqual(
+            hashlib.sha256(
+                json.dumps(manifest, separators=(",", ":")).encode()
+            ).hexdigest(),
+            "2483ed4578ae400a576b3822d635259bd33d755e1d0438bc4267b1c156de0b92",
+        )
+        self.assertEqual(len(set(hashes)), len(suite.fixtures()))
+        self.assertTrue(
+            set(hashes).isdisjoint(
+                scene_wire.HASHES
+                + scene_wire.VISIT_HASHES
+                + scene_wire.HELD_OUT_HASHES
+                + scene_wire.SPATIAL_HASHES
+            )
+        )
+
     def test_labelled_intervals_and_gaps(self):
         steps, truth = suite.schedule()
         hidden = Counter()
@@ -50,6 +69,48 @@ class SpatialSuiteTests(unittest.TestCase):
             },
         )
 
+    def test_visit_evidence_preserves_denominators(self):
+        truth = [("person", i, i + 1) for i in range(5)]
+        samples = [
+            (1, [("vehicle", 0.9, True)]),
+            (2, [("person", 0.7, False)]),
+            (3, [("person", 0.25, True), ("person", 0.8, False)]),
+            (4, [("person", 0.25, True)]),
+            (4.5, [("person", 0.5, True)]),
+        ]
+        self.assertEqual(
+            suite.evidence_counts(truth, samples),
+            dict(unsampled=1, absent=1, outside_only=1, weak=1, strong=1),
+        )
+
+    def test_confidence_protocol_preserves_legacy_floor(self):
+        def parse(version, score, empty=False):
+            header = worker.NANO_REPLY.pack(
+                1, 2, 2 if empty else 0, 10, 1, 1, 1, 1, 1, 1, 1, score
+            )
+            objects = [] if empty else [(0, score, (0, 0, 1, 1))]
+            return worker.object_response(
+                header + scene_wire.pack(objects),
+                1,
+                2,
+                scene_wire,
+                scenes=version is not None,
+                held_out=version or False,
+            )
+
+        for version in (None, "v3"):
+            self.assertEqual(parse(version, 0.25)[:2], ("person", 0.25))
+            with self.assertRaises(ValueError):
+                parse(version, 0.249)
+            with self.assertRaises(ValueError):
+                parse(version, 0.3, empty=True)
+        for version in (False, "v1", "v2"):
+            self.assertEqual(parse(version, 0.5)[:2], ("person", 0.5))
+            with self.assertRaises(ValueError):
+                parse(version, 0.4)
+        with self.assertRaises(ValueError):
+            scene_wire.CONFIDENCE.identify(b"unexpected")
+
     def test_fixture_ids_and_cadence_remain_scoped(self):
         def parse(index, version):
             header = worker.NANO_REPLY.pack(1, index, 2, 10, 1, 1, 1, 1, 1, 1, 1, 0.1)
@@ -63,12 +124,13 @@ class SpatialSuiteTests(unittest.TestCase):
             )
 
         self.assertEqual(parse(191, "v2")[0], "none")
-        for index, version in [(192, "v2"), (132, "v1"), (64, False)]:
+        self.assertEqual(parse(191, "v3")[0], "none")
+        for index, version in [(192, "v3"), (192, "v2"), (132, "v1"), (64, False)]:
             with self.assertRaises(ValueError):
                 parse(index, version)
         with self.assertRaises(ValueError):
             scene_wire.SPATIAL.identify(b"unexpected")
-        for suite_name, hz in [("v2", 1), ("unknown", 2)]:
+        for suite_name, hz in [("v3", 1), ("v2", 1), ("unknown", 2)]:
             with self.assertRaises(ValueError):
                 ha_lab.core_command(
                     "unix:///fixture.sock",

@@ -50,6 +50,8 @@ For a separate [72-visit evaluation](docs/HELD_OUT.md), run `python3 -B -m tools
 
 Run `python3 -B -m tools.ha_lab --pi --held-out v2` for the [96-visit spatial tracking benchmark](docs/SPATIAL.md). It compares the previous time-based rule and the new tracker on the same samples. The original suite remains available as `--held-out v1`.
 
+Run `python3 -B -m tools.ha_lab --pi --held-out v3` for the [confidence and temporal confirmation benchmark](docs/CONFIDENCE.md). It compares two confidence policies on identical Pi observations at 2 Hz using 192 new synthetic images. The earlier replays retain their original 0.50 detector cutoff.
+
 ## Measure the Pi round trip
 
 See [the Pi lab protocol and measured results](docs/PI_LAB.md). The optional lab runs the worker in a separate network namespace over a fresh, verified SSH connection. HA stays offline. Both sides accept only the six generated JPEGs. The benchmark measures snapshot request to matching HA event, including the full image transfer.

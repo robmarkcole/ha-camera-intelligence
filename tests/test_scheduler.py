@@ -330,3 +330,82 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.assertTrue(cancelled.is_set())
+
+    async def test_two_samples_and_no_unconfirmed_payload(self):
+        weak = ("person", 0.4, (0.3, 0.2, 0.4, 0.8))
+        other = ("person", 0.3, (0.6, 0.2, 0.7, 0.8))
+        for i, boxes in enumerate([[weak], [weak, other], [weak]]):
+            self.now = i / 2
+            await self.process(("person", 0.4, 10, boxes))
+        self.assertEqual(self.runtime.errors, 0)
+        self.assertEqual(self.received[0], (("none", 0.0, []), ()))
+        self.assertEqual(self.received[1], (("person", 0.4, [weak]), ("person",)))
+        self.assertEqual(self.received[2][1], ())
+
+    async def test_failed_or_skipped_capture_breaks_confirmation(self):
+        weak = ("person", 0.25, 10, [("person", 0.25, (0, 0, 1, 1))])
+        await self.process(weak)
+        await self.process(EOFError())
+        self.now = 0.5
+        await self.process(weak)
+        self.runtime.offer(0.75, weak)
+        self.now = 1
+        await self.process(weak)
+        self.assertEqual(self.runtime.replaced, 1)
+        self.runtime.offer(-2, weak)
+        await self.runtime.frames.join()
+        self.assertEqual(self.runtime.expired, 1)
+        self.now = 1.5
+        await self.process(weak)
+        self.assertFalse(any(labels for _, labels in self.received))
+        self.now = 2
+        await self.process(weak)
+        self.assertEqual(self.received[-1][1], ("person",))
+
+    async def test_best_accepted_score_and_independent_classes(self):
+        first = ("person", 0.25, (0, 0, 0.5, 1))
+        other = ("person", 0.45, (0.7, 0, 1, 1))
+        vehicle = ("vehicle", 0.5, (0, 0, 0.5, 1))
+        await self.process(("vehicle", 0.5, 20, [vehicle, first]))
+        self.assertEqual(self.received[-1], (("vehicle", 0.5, [vehicle]), ("vehicle",)))
+        self.now = 0.5
+        await self.process(("person", 0.45, 20, [other, first]))
+        self.assertEqual(self.received[-1], (("person", 0.25, [first]), ("person",)))
+
+
+class CandidateTests(unittest.TestCase):
+    def test_same_class_side_shape_and_freshness_required(self):
+        weak = ("person", 0.25, (0.23, 0.2, 0.33, 0.8))
+        for prior, t in [
+            (("vehicle", 0.3, weak[2]), 0.5),
+            (("person", 0.3, (0.16, 0.2, 0.26, 0.8)), 0.5),
+            (("person", 0.4, (0.55, 0.2, 0.65, 0.8)), 0.5),
+            (("person", 0.4, (0.27, 0.2, 0.29, 0.8)), 0.5),
+            (weak, 0),
+            (weak, 1.26),
+        ]:
+            gate = policy.Confirmation("center")
+            self.assertEqual(gate.filter([prior], 0), [])
+            self.assertEqual(gate.filter([weak], t), [])
+            self.assertEqual(gate.filter([weak], t + 1), [weak])
+            gate.filter([], t + 1.25)
+            self.assertEqual(gate.filter([weak], t + 1.5), [])
+
+    def test_one_to_one_competition_and_crowd_limit(self):
+        gate = policy.Confirmation("full")
+        weak = ("person", 0.3, (0, 0, 0.3, 1))
+        strong = ("person", 0.5, weak[2])
+        adjacent = ("person", 0.4, (0.01, 0, 0.31, 1))
+        gate.filter([weak], 0)
+        self.assertEqual(gate.filter([adjacent, strong], 0.5), [strong])
+        many = [weak] * policy.MAX_TRACKS + [strong]
+        self.assertEqual(gate.filter(many, 1), [strong])
+        self.assertEqual(gate.filter([weak], 1.5), [])
+        self.assertEqual(gate.filter([weak, adjacent], 2), [weak])
+
+    def test_low_or_nonfinite_secondary_invalidates_sample(self):
+        for score in (0.249, float("nan"), float("inf")):
+            frame = observation("vehicle")
+            frame[3].append(("person", score, (0, 0, 1, 1)))
+            with self.assertRaises(ValueError):
+                policy.validate(frame)

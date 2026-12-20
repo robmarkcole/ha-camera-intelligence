@@ -57,24 +57,30 @@ def object_response(packet, sequence, expected, wire, *, scenes=False, held_out=
         raise ValueError("Held-out data requires scene mode")
     if len(packet) != NANO_REPLY.size + wire.SIZE:
         raise ValueError("Invalid observation size")
+    if held_out not in (False, True, "v1", "v2", "v3"):
+        raise ValueError("Unknown visit suite")
+    scene_count = 64
+    if held_out:
+        scene_count = len(
+            {"v2": wire.SPATIAL_HASHES, "v3": wire.CONFIDENCE_HASHES}.get(
+                held_out, wire.HELD_OUT_HASHES
+            )
+        )
     label, _, _, _, stages, score = nano_response(
         packet[: NANO_REPLY.size],
         sequence,
         expected,
         scenes=scenes,
-        scene_count=len(
-            wire.SPATIAL_HASHES if held_out == "v2" else wire.HELD_OUT_HASHES
-        )
-        if held_out
-        else 64,
+        scene_count=scene_count,
     )
-    objects = wire.unpack(packet[NANO_REPLY.size :])
+    minimum = 0.25 if not scenes or held_out == "v3" else 0.5
+    objects = wire.unpack(packet[NANO_REPLY.size :], minimum=minimum)
     if objects:
         if score != objects[0][1] or not any(
             kind == label and confidence == score for kind, confidence, _ in objects
         ):
             raise ValueError("Inconsistent primary detection")
-    elif label != "none" or score > 0.5:
+    elif label != "none" or score > minimum:
         raise ValueError("Inconsistent empty result")
     return label, score, stages, objects
 

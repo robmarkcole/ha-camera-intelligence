@@ -33,6 +33,9 @@ def worker_command(
         raise ValueError("Visit replay requires scene mode")
     if (scenes or multi) and mode != "int8":
         raise ValueError("Multi-object inference requires INT8")
+    if held_out not in (False, True, "v1", "v2", "v3"):
+        raise ValueError("Unknown visit suite")
+    temporal = (multi and not scenes) or held_out == "v3"
     if mode:
         if mode not in nano.MODELS:
             raise ValueError("Unsupported model")
@@ -41,7 +44,7 @@ def worker_command(
             f"pathlib.Path('/tmp/worker.py').write_text({source!r})\n"
             f"pathlib.Path('/tmp/nano.py').write_text({(DEV / 'nano.py').read_text()!r})\n"
             "import worker, nano\n"
-            f"detect, elapsed = nano.load({mode!r})\n"
+            f"detect, elapsed = nano.load({mode!r}, temporal={temporal!r})\n"
             "sys.stdout.buffer.write(struct.pack('!Q', elapsed))\n"
         )
         if scenes or multi:
@@ -54,6 +57,8 @@ def worker_command(
             extension = "scene_wire.HELD_OUT" if held_out else "scene_wire.VISITS"
         if held_out == "v2":
             extension = "scene_wire.SPATIAL"
+        if held_out == "v3":
+            extension = "scene_wire.CONFIDENCE"
         source += f"worker.serve(sys.stdin.buffer, sys.stdout.buffer, detect, {extension}, scenes={scenes!r})"
     remote = [
         "bwrap",

@@ -12,6 +12,9 @@ MAX_TRACKS = 24
 MAX_STEP = 0.14
 EXIT_MARGIN = 0.006
 COOLDOWN = 2.0
+CANDIDATE = 0.25
+IMMEDIATE = 0.5
+CONFIRM_SECONDS = 1.25
 
 
 def in_zone(box, zone):
@@ -35,6 +38,52 @@ def distance(previous, current):
     return None
 
 
+def associate(previous, boxes):
+    """Match each box at most once, including strong competitors."""
+    candidates = []
+    for i, old in enumerate(previous):
+        for j, box in enumerate(boxes):
+            cost = distance(old, box)
+            if cost is not None:
+                candidates.append((cost, i, j))
+    matches, used = {}, set()
+    for _, i, j in sorted(candidates):
+        if i not in matches and j not in used:
+            matches[i] = j
+            used.add(j)
+    return matches
+
+
+class Confirmation:
+    """Hold at most one sample of geometry per class, never pixels."""
+
+    def __init__(self, zone):
+        self.zone = zone
+        self.reset()
+
+    def reset(self):
+        self.previous = {}
+        self.last = None
+
+    def filter(self, objects, start):
+        recent = self.last is not None and 0 < start - self.last <= CONFIRM_SECONDS
+        self.last = start
+        accepted = {i for i, (_, score, _) in enumerate(objects) if score >= IMMEDIATE}
+        for kind in LABELS:
+            indices = [i for i, obj in enumerate(objects) if obj[0] == kind]
+            if len(indices) > MAX_TRACKS:
+                self.previous.pop(kind, None)
+                continue
+            boxes = [objects[i][2] for i in indices]
+            old = self.previous.get(kind, [])
+            if recent and len(indices) and any(i not in accepted for i in indices):
+                for i, j in associate(old, boxes).items():
+                    if in_zone(old[i], self.zone) == in_zone(boxes[j], self.zone):
+                        accepted.add(indices[j])
+            self.previous[kind] = boxes
+        return [obj for i, obj in enumerate(objects) if i in accepted]
+
+
 class ZoneHistory:
     """Short-lived geometry for one class. No IDs or pixels leave the scheduler."""
 
@@ -52,20 +101,10 @@ class ZoneHistory:
             return False
         left, right = ZONES[zone]
         # Include outside tracks so a stationary bystander cannot explain an exit.
-        candidates = []
         previous = [
             (box, seen) for box, seen in self.tracks if now - seen <= ABSENCE_SECONDS
         ]
-        for i, (old, _) in enumerate(previous):
-            for j, box in enumerate(boxes):
-                cost = distance(old, box)
-                if cost is not None:
-                    candidates.append((cost, i, j))
-        matches, used = {}, set()
-        for _, i, j in sorted(candidates):
-            if i not in matches and j not in used:
-                matches[i] = j
-                used.add(j)
+        matches = associate([box for box, _ in previous], boxes)
 
         ambiguous = set()
         missing = []
@@ -114,7 +153,7 @@ def validate(result):
     for kind, confidence, (x1, y1, x2, y2) in objects:
         if (
             kind not in LABELS
-            or not 0.5 <= confidence <= 1
+            or not CANDIDATE <= confidence <= 1
             or not 0 <= x1 <= x2 <= 1
             or not 0 <= y1 <= y2 <= 1
         ):
@@ -135,6 +174,7 @@ class Scheduler:
         if zone not in ZONES:
             raise ValueError("Unknown alert zone")
         self.zone = zone
+        self.confirmation = Confirmation(zone)
         self.cooldown_until = {}
         self.history = {kind: ZoneHistory() for kind in LABELS}
         self.capture = capture
@@ -185,12 +225,13 @@ class Scheduler:
             self.frames.get_nowait()
             self.frames.task_done()
             self.replaced += 1
-        self.frames.put_nowait((start, self.clock(), image))
+        self.frames.put_nowait((start, self.clock(), image, self.captured))
 
     def fail(self, error=None):
         if isinstance(error, TimeoutError):
             self.timeouts += 1
         self.online = False
+        self.confirmation.reset()
         self.generation += 1
         self.errors += 1
         self.failures += 1
@@ -253,8 +294,9 @@ class Scheduler:
         return tuple(arrivals)
 
     async def consume(self):
+        last_capture = 0
         while True:
-            start, queued, image = await self.frames.get()
+            start, queued, image, number = await self.frames.get()
             try:
                 generation = self.generation
                 now = self.clock()
@@ -274,6 +316,16 @@ class Scheduler:
                 if generation != self.generation or elapsed > MAX_AGE:
                     self.expired += 1
                     continue
+                if number != last_capture + 1:
+                    self.confirmation.reset()
+                last_capture = number
+                confirmed = self.confirmation.filter(objects, start)
+                if len(confirmed) != len(objects):
+                    if confirmed:
+                        label, score, _ = max(confirmed, key=lambda obj: obj[1])
+                    else:
+                        label, score = "none", 0.0
+                    objects = confirmed
                 self.online = True
                 self.completed += 1
                 self.failures = 0

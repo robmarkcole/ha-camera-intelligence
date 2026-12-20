@@ -39,9 +39,9 @@ def core_command(
     if held_out:
         if not visits or visit_hz != 2:
             raise ValueError("Held-out replay requires 2 Hz visits")
-        if held_out not in (True, "v1", "v2"):
+        if held_out not in (True, "v1", "v2", "v3"):
             raise ValueError("Unknown visit suite")
-        if held_out == "v2":
+        if held_out in ("v2", "v3"):
             files["/tmp/spatial_suite.py"] = pi_bench.DEV / "spatial_suite.py"
         else:
             files["/tmp/held_out.py"] = pi_bench.DEV / "held_out.py"
@@ -60,6 +60,9 @@ def core_command(
         COMPONENT / "translations/en.json",
     ]:
         files["/config/" + path.relative_to(pi_bench.DEV.parent).as_posix()] = path
+    # Keep each argument below the Linux per-string limit as allowlists grow.
+    wire = files.pop("/tmp/scene_wire.py").read_text()
+    source += "pathlib.Path('/tmp/scene_wire.py').write_text(sys.argv.pop())\n"
     for location, path in files.items():
         source += f"p = pathlib.Path({location!r})\np.parent.mkdir(parents=True, exist_ok=True)\np.write_text({path.read_text()!r})\n"
     source += f"SCRIPTED, DISCONNECT, SECONDS, VISITS = {scripted!r}, {disconnect!r}, {seconds!r}, {visits!r}\n"
@@ -71,6 +74,7 @@ def core_command(
         + (
             pi_bench.DEV / ("scene_eval.py" if scenes else "integration.py")
         ).read_text(),
+        wire,
     ]
 
 
@@ -106,7 +110,9 @@ class Relay:
 
     def exchange(self, sequence, frame):
         if self.scenes:
-            if self.held_out == "v2":
+            if self.held_out == "v3":
+                fixture = scene_wire.identify_confidence(frame)
+            elif self.held_out == "v2":
                 fixture = scene_wire.identify_spatial(frame)
             elif self.held_out:
                 fixture = scene_wire.identify_held_out(frame)
@@ -258,8 +264,8 @@ if __name__ == "__main__":
         "--held-out",
         nargs="?",
         const="v1",
-        choices=("v1", "v2"),
-        help="Frozen 2 Hz replay (default v1, v2 compares spatial tracking)",
+        choices=("v1", "v2", "v3"),
+        help="Frozen 2 Hz replay (default v1, v2 spatial, v3 confidence)",
     )
     replay.add_argument(
         "--visits",
