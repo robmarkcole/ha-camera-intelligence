@@ -7,3 +7,4 @@ RUN python -m pip install --no-index --find-links=/wheels --no-cache-dir --no-de
 COPY dev/nano.py dev/worker.py dev/https_worker.py /app/dev/
 USER 10001:10001
 ENTRYPOINT ["python", "-B", "-s", "-m", "dev.https_worker"]
+LABEL camera-intelligence.worker="1"

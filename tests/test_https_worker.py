@@ -64,3 +64,19 @@ class WorkerTests(unittest.TestCase):
         for model in ("nano", "small"):
             with self.assertRaises(ValueError):
                 engine.run(model, b"unknown")
+
+    def test_reject_before_tls(self):
+        from unittest.mock import Mock
+
+        server = object.__new__(service.Server)
+        server.client = "allowed"
+        server.context = Mock()
+        connection = Mock()
+        with patch(
+            "http.server.HTTPServer.get_request",
+            return_value=(connection, ("other", 1)),
+        ):
+            with self.assertRaises(OSError):
+                server.get_request()
+        connection.close.assert_called_once()
+        server.context.wrap_socket.assert_not_called()

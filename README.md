@@ -4,6 +4,10 @@ Local person and vehicle alerts for Home Assistant, with inference on a separate
 
 **Development lab only.** Run a scripted smoke test or real RF-DETR Nano or [Small 448 INT8](docs/SMALL.md) inference through a disposable Raspberry Pi 5 worker. See the [persistent HTTPS worker lab](docs/WORKER.md), [720p measurements and stage timings](docs/NANO_LAB.md) and [the model and dependency decision](docs/NANO_LICENSES.md). The native integration is restricted to disposable Core. The repository contains no weights or production service.
 
+For the [Docker installation and lifecycle commands](docs/WORKER.md#install-on-linux),
+use `tools/workerctl.py`. It can build the verified ARM64 image, install a
+worker with a persistent pairing volume and manage automatic startup.
+
 ## Start here
 
 Use a full clone, Git and Python 3.11 or newer. Review [the local hooks](.githooks/) before enabling them. Setup changes only this clone's Git identity, signing and hooks. Check [contribution rules](CONTRIBUTING.md) before creating a branch.

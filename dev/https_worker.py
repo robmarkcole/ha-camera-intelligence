@@ -1,6 +1,7 @@
 """Single-client, generated-only development worker."""
 
 import hashlib
+import ipaddress
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -167,8 +168,15 @@ class Handler(BaseHTTPRequestHandler):
 class Server(HTTPServer):
     request_queue_size = 4
 
+    def service_actions(self):
+        if os.environ.get("WORKER_PROBE") == "1":
+            Path("/tmp/ready").touch()
+
     def get_request(self):
         conn, addr = super().get_request()
+        if self.client and addr[0] != self.client:
+            conn.close()
+            raise ConnectionRefusedError()
         conn.settimeout(4)
         return self.context.wrap_socket(conn, server_side=True), addr
 
@@ -205,7 +213,24 @@ def serve():
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(cert, private)
-    with Server((os.environ.get("WORKER_BIND", "localhost"), 8443), Handler) as server:
+    bind = os.environ.get("WORKER_BIND", "localhost")
+    client = os.environ.get("WORKER_CLIENT")
+    if bind != "localhost" or client is not None:
+        for address in (bind, client):
+            ip = ipaddress.IPv4Address(address)
+            if not any(
+                ip in ipaddress.ip_network(net)
+                for net in (
+                    (10 << 24, 8),
+                    (172 << 24 | 16 << 16, 12),
+                    (192 << 24 | 168 << 16, 16),
+                )
+            ):
+                raise ValueError("Private IPv4 required")
+        if bind == client:
+            raise ValueError("Expected a separate client")
+    with Server((bind, 8443), Handler) as server:
+        server.client = client
         server.context = context
         server.engine = Engine(Path("/models"))
         server.serve_forever()
@@ -218,6 +243,11 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["revoke"]:
         for item in ("pending", "grant"):
             (STATE / item).unlink(missing_ok=True)
+    elif sys.argv[1:] == ["health"]:
+        ready = Path("/tmp/ready")
+        sys.exit(
+            0 if ready.exists() and 0 <= time.time() - ready.stat().st_mtime < 15 else 1
+        )
     elif len(sys.argv) == 1:
         serve()
     else:

@@ -58,3 +58,68 @@ class InstallTests(unittest.TestCase):
             ):
                 ctl.build(Path(folder))
                 self.assertEqual(runner.call_count, 2)
+
+    def test_private_bind_requires_explicit_client(self):
+        host, client = (bytes([10, 0, 0, i]) for i in (2, 3))
+        from ipaddress import IPv4Address
+
+        host, client = map(lambda ip: str(IPv4Address(ip)), (host, client))
+        self.assertEqual(ctl.network(None, None), ["--network", "none"])
+        for a, b in (
+            (host, None),
+            (None, client),
+            (host, host),
+            ("localhost", client),
+            ("0", client),
+        ):
+            with self.assertRaises(ValueError):
+                ctl.network(a, b)
+        args = ctl.network(host, client)
+        self.assertIn("WORKER_CLIENT=" + client, args)
+        self.assertIn("WORKER_BIND=" + host, args)
+
+    def test_preserve_foreign_resources(self):
+        from unittest.mock import patch
+
+        with patch.object(ctl, "docker", return_value="foreign"):
+            with self.assertRaises(ValueError):
+                ctl.owned("container", ctl.NAME)
+
+    def test_install_preserves_state_and_only_mounts_model(self):
+        from unittest.mock import patch
+
+        calls = []
+
+        def run(*args):
+            calls.append(args)
+            if args[:2] == ("image", "inspect"):
+                return "1 sha256:" + "a" * 64
+            if args[:2] == ("volume", "ls"):
+                return ctl.VOLUME
+            if args[:2] == ("volume", "inspect"):
+                return "1"
+            return ""
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            (path / "model_int8.onnx").touch()
+            (path / "unrelated").touch()
+            with (
+                patch.object(ctl, "docker", side_effect=run),
+                patch.object(ctl, "wait_ready"),
+            ):
+                ctl.install(path, None, None)
+        self.assertFalse(any(c[:2] == ("volume", "create") for c in calls))
+        args = calls[-1]
+        self.assertEqual(args[0], "run")
+        self.assertIn(ctl.VOLUME + ":/state", args)
+        self.assertIn("unless-stopped", args)
+        self.assertIn("--pull=never", args)
+        self.assertIn("--read-only", args)
+        self.assertIn("--health-cmd", args)
+        self.assertEqual(args.count("--mount"), 1)
+        self.assertTrue(
+            args[args.index("--mount") + 1].endswith(
+                "dst=/models/model_int8.onnx,readonly"
+            )
+        )
