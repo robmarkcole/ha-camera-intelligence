@@ -4,20 +4,18 @@ Dev Core owns sampling, zones and event policy. The ARM64 container owns model l
 
 ## Build locally
 
-Use an empty staging directory outside the checkout and an approved offline wheel directory. Use the pinned base cached locally. From the repository root in a POSIX shell, set WHEELS to the dedicated directory containing exactly the six [approved ARM64 wheels](../worker/requirements.txt).
+Use Python 3.11 or newer and a local Docker engine with the pinned base
+cached. Supply a private directory outside the checkout with exactly the six
+[approved ARM64 wheels](../worker/requirements.txt). From the repository root run
 
 ```sh
-(
-  set -eu
-  stage=$(mktemp -d)
-  trap 'rm -rf "$stage"' EXIT
-  mkdir "$stage/dev" "$stage/worker"
-  cp dev/nano.py dev/worker.py dev/https_worker.py "$stage/dev/"
-  cp worker/requirements.txt "$stage/worker/"
-  cp "${WHEELS:?}"/*.whl "$stage/"
-  docker build --network none --platform linux/arm64 -f worker/Dockerfile -t ci-dev-worker:trial "$stage"
-)
+python3 -I tools/workerctl.py build "$WHEELS"
 ```
+
+The command checks each digest before copying the wheels and five reviewed
+source files into a temporary build context. Docker builds the ARM64 image
+`camera-intelligence-dev:trial` with network access disabled for build steps.
+The command prints the local image ID. No model files enter the image.
 
 Transfer with Docker save and load over a trusted channel if needed. Verify the image digest. Supply a read-only directory with one or both approved graphs named `model_int8.onnx` and `small_448_int8.onnx`. Startup verifies each graph against the [model pins](../dev/nano.py). Model changes load on demand.
 
@@ -29,7 +27,7 @@ Run only on a dedicated isolated development machine. This example keeps the por
 docker run -d --name inference-lab --network none --read-only \
   --cap-drop ALL --security-opt no-new-privileges --log-driver none \
   --pids-limit 96 --memory 1200m -v "${MODELS:?}:/models:ro" \
-  -v inference-state:/state ci-dev-worker:trial
+  -v inference-state:/state camera-intelligence-dev:trial
 docker exec inference-lab python -Bs -m dev.https_worker pair
 ```
 
