@@ -33,8 +33,10 @@ def check_components():
     nano = (ROOT / "dev/nano.py").read_text()
     review = (ROOT / "docs/NANO_LICENSES.md").read_text()
     pins = set(re.findall(r'"([a-f0-9]{64})"', nano))
-    if len(pins) != 5 or any(pin not in review for pin in pins):
-        sys.exit("Missing Nano or wheel license evidence")
+    small = (ROOT / "docs/SMALL.md").read_text()
+    extra = {pin for pin in pins if pin not in review}
+    if len(pins) != 6 or len(extra) != 1 or any(pin not in small for pin in extra):
+        sys.exit("Missing RF-DETR or wheel license evidence")
     component = "custom_components/camera_intelligence"
     manifest = json.loads((ROOT / component / "manifest.json").read_text())
     if (

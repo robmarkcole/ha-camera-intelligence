@@ -38,13 +38,13 @@ def worker_command(
         raise ValueError("Held-out data requires visit mode")
     if visits and not scenes:
         raise ValueError("Visit replay requires scene mode")
-    if (scenes or multi) and mode != "int8":
+    if (scenes or multi) and mode not in ("int8", "small"):
         raise ValueError("Multi-object inference requires INT8")
     if held_out not in (False, True, "v1", "v2", "v3"):
         raise ValueError("Unknown visit suite")
     temporal = (multi and not scenes) or held_out == "v3"
-    if regions and not temporal:
-        raise ValueError("Regions require confidence-aware multi-object inference")
+    if regions and (not temporal or mode != "int8"):
+        raise ValueError("Regions require confidence-aware Nano INT8 inference")
     if mode:
         if mode not in nano.MODELS:
             raise ValueError("Unsupported model")

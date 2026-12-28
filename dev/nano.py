@@ -1,4 +1,4 @@
-"""Offline Nano lab artifacts. Imports of native code occur only inside the Pi sandbox."""
+"""Offline RF-DETR lab artifacts. Imports of native code occur only inside the Pi sandbox."""
 
 import hashlib
 import io
@@ -23,6 +23,10 @@ MODELS = {
     "int8": (
         "model_int8.onnx",
         "b7ac65b911fdb07b2f3f17b4a4e3bfada76e202f8b9c536b91159945c9fea7e1",
+    ),
+    "small": (
+        "small_448_int8.onnx",
+        "ac826d8b228bab78ab2d203bdac11860f191907309a1dfc9abd67479a039e905",
     ),
 }
 LIMIT = 110_000_000
@@ -217,23 +221,34 @@ def load(mode, *, temporal=False, regions=None):
         "11.1.0",
     ):
         raise RuntimeError("Unreviewed runtime")
+    return build_detector(mode, model, ort, np, Image, temporal, regions)
+
+
+def build_detector(mode, model, ort, np, Image, temporal, regions):
+    small = mode == "small"
+    side = 448 if small else 384
     opts = ort.SessionOptions()
-    opts.intra_op_num_threads = 4
+    opts.intra_op_num_threads = 3 if small else 4
     opts.inter_op_num_threads = 1
     opts.log_severity_level = 3
-    for name, size in (("batch_size", 1), ("height", 384), ("width", 384)):
-        opts.add_free_dimension_override_by_name(name, size)
+    if small:
+        opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    else:
+        for name, size in (("batch_size", 1), ("height", side), ("width", side)):
+            opts.add_free_dimension_override_by_name(name, size)
     start = perf_counter_ns()
     session = ort.InferenceSession(model, opts, providers=["CPUExecutionProvider"])
     elapsed = perf_counter_ns() - start
     if session.get_providers() != ["CPUExecutionProvider"]:
         raise RuntimeError("Unexpected provider")
 
+    if small and session.get_inputs()[0].shape != [1, 3, side, side]:
+        raise RuntimeError("Expected a fixed 448 pixel input")
     threshold = CANDIDATE if temporal else THRESHOLD
 
     def predict(rgb, localized, floor):
         start = perf_counter_ns()
-        resized = rgb.resize((384, 384), Image.Resampling.BILINEAR)
+        resized = rgb.resize((side, side), Image.Resampling.BILINEAR)
         pixels = np.asarray(resized, dtype=np.float32) / np.float32(255)
         tensor = np.ascontiguousarray(pixels.transpose(2, 0, 1)[None])
         prepared = perf_counter_ns()

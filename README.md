@@ -2,7 +2,7 @@
 
 Local person and vehicle alerts for Home Assistant, with inference on a separate machine. Home Assistant will own cameras, credentials and automations. A paired worker will process selected snapshots and return observations.
 
-**Development lab only.** Run a scripted smoke test or real RF-DETR Nano inference through a disposable Raspberry Pi 5 worker. See [720p measurements and stage timings](docs/NANO_LAB.md) and [the model and dependency decision](docs/NANO_LICENSES.md). The native integration is restricted to disposable Core. The repository contains no weights or production service.
+**Development lab only.** Run a scripted smoke test or real RF-DETR Nano or [Small 448 INT8](docs/SMALL.md) inference through a disposable Raspberry Pi 5 worker. See [720p measurements and stage timings](docs/NANO_LAB.md) and [the model and dependency decision](docs/NANO_LICENSES.md). The native integration is restricted to disposable Core. The repository contains no weights or production service.
 
 ## Start here
 
@@ -36,7 +36,7 @@ The [integration lab](docs/INTEGRATION.md) runs the actual HA config and options
 python3 -B -m tools.ha_lab --scripted --disconnect
 ```
 
-For a verified lab Pi with [the reviewed artifact directory](docs/NANO_LAB.md#reproduce), use `python3 -B -m tools.ha_lab --pi --seconds 30`. This keeps Nano INT8 warm across requests. Both commands run headlessly, publish no web port and end by unloading the entry.
+For a verified lab Pi with [the reviewed artifact directory](docs/NANO_LAB.md#reproduce), use `python3 -B -m tools.ha_lab --pi --seconds 30`. This keeps Nano INT8 warm across requests. Add `--model small` for the [optional three-thread worker](docs/SMALL.md). Both commands run headlessly, publish no web port and end by unloading the entry.
 
 ## Evaluate annotated synthetic scenes
 

@@ -30,7 +30,7 @@ See [the RF-DETR Nano decision](NANO_LICENSES.md) for the exact approved local l
 
 ### Supervision and Trackers
 
-**Decision.** Keep both libraries out of the HA integration and Pi worker. Minimize the number of direct and transitive dependencies. Keep the bounded spatial matcher and class visit policy in HA, and run the exported Nano model directly with the [reviewed ONNX stack](NANO_LICENSES.md). Training and evaluation use would require separate approval.
+**Decision.** Keep both libraries out of the HA integration and Pi worker. Minimize the number of direct and transitive dependencies. Keep the bounded spatial matcher and class visit policy in HA, and run the selected RF-DETR export directly with the [reviewed ONNX stack](NANO_LICENSES.md). Training and evaluation use would require separate approval.
 
 **Overlap.** Supervision provides box overlap calculations, polygon membership, crossing counts, annotations and detection metrics. Its tracked crossings require object IDs and a first observation inside a zone does not count as a crossing. HA should alert on that first observation, suppress repeat alerts when another person joins and preserve occupancy through outages. Supervision removed ByteTrack in 0.31.0. Using its successor would require the separate Trackers package and tuning for 2 Hz sampling.
 
@@ -49,7 +49,7 @@ Supervision's annotations and standard detection metrics may be useful in a [sep
 
 ## Held for review
 
-RF-DETR Nano is the sole planned detector. Before downloading any other weights into a project workflow, record the exact source and checkpoint licenses separately. Review base weights, dataset terms, export and quantization tools, calibration data, inference runtime, native libraries and transitive dependencies. A permissive code license alone cannot authorize a model. No auto-downloads, telemetry, gated assets or mandatory keys.
+The dev lab supports Nano and the optional [RF-DETR Small export](SMALL.md). Before downloading any other weights into a project workflow, record the exact source and checkpoint licenses separately. Review base weights, dataset terms, export and quantization tools, calibration data, inference runtime, native libraries and transitive dependencies. A permissive code license alone cannot authorize a model. No auto-downloads, telemetry, gated assets or mandatory keys.
 
 For each addition or update, propose the following in a separate review before adoption.
 
@@ -58,4 +58,4 @@ For each addition or update, propose the following in a separate review before a
 3. Check the complete shipped dependency tree and model lineage. Include an offline reproducibility and removal plan.
 4. Obtain maintainer approval, update this ledger and automated checks, then add the component with required notices. Stop at any unresolved terms.
 
-The offline check matches direct imports and the external pins, including the Nano lab inventory. It cannot establish legal rights, inspect dynamic imports or approve a new component. Review changes to the ledger, workflow and checks together.
+The offline check matches direct imports and the external pins, including both detector inventories. It cannot establish legal rights, inspect dynamic imports or approve a new component. Review changes to the ledger, workflow and checks together.

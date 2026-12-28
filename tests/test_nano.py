@@ -5,13 +5,57 @@ import io
 import os
 import struct
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from dev import nano, worker
-from tools import pi_bench
+from tools import ha_lab, pi_bench
 
 
 class NanoTests(unittest.TestCase):
+    def test_small_is_explicit_and_stays_selected_after_reconnect(self):
+        for mode in ("int8", "small"):
+            with (
+                patch.object(
+                    pi_bench, "worker_payload", return_value=b"data"
+                ) as payload,
+                patch.object(pi_bench, "connect", return_value=(None, 0, 0)) as connect,
+            ):
+                options = {} if mode == "int8" else {"mode": mode}
+                relay = ha_lab.Relay("fixture", False, **options)
+                relay.start()
+                relay.start()
+                payload.assert_called_once_with(mode)
+                self.assertEqual(len(connect.call_args_list), 2)
+                for call in connect.call_args_list:
+                    self.assertEqual(call.args[2:4], (mode, b"data"))
+        self.assertEqual(nano.artifacts("small")[-1][0], "small_448_int8.onnx")
+        with self.assertRaises(ValueError):
+            ha_lab.run(model="small")
+        with self.assertRaises(ValueError):
+            ha_lab.run("fixture", model="small", regions=True)
+        with self.assertRaises(ValueError):
+            pi_bench.worker_command("fixture", "small", multi=True, regions=True)
+        for scenes in (False, True):
+            command = pi_bench.worker_command(
+                "fixture", "small", multi=True, scenes=scenes
+            )
+            self.assertIn("temporal=" + str(not scenes), command[-1])
+
+    def test_small_runtime_shape_and_thread_count(self):
+        ort = Mock()
+        session = ort.InferenceSession.return_value
+        session.get_providers.return_value = ["CPUExecutionProvider"]
+        input_spec = Mock(shape=[1, 3, 384, 384])
+        session.get_inputs.return_value = [input_spec]
+        with self.assertRaises(RuntimeError):
+            nano.build_detector("small", b"", ort, None, None, True, None)
+        input_spec.shape = [1, 3, 448, 448]
+        nano.build_detector("small", b"", ort, None, None, True, None)
+        self.assertEqual(ort.SessionOptions.return_value.intra_op_num_threads, 3)
+        ort.SessionOptions.return_value.add_free_dimension_override_by_name.assert_not_called()
+        nano.build_detector("int8", b"", ort, None, None, True, None)
+        self.assertEqual(ort.SessionOptions.return_value.intra_op_num_threads, 4)
+
     def test_only_pinned_artifacts(self):
         data = b"generated fixture"
         expected = hashlib.sha256(data).hexdigest()

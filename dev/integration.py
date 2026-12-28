@@ -159,7 +159,10 @@ async def exercise(hass, entity, reader, scripted, disconnect, seconds):
     await until(lambda: runtime.rate == 4)
     count = runtime.completed
     await until(lambda: runtime.completed >= count + 14)
-    assert runtime.replaced > 0 and runtime.frames.qsize() <= 1
+    assert runtime.frames.qsize() <= 1
+    if scripted:
+        # Only the scripted worker is guaranteed to take longer than 250 ms.
+        assert runtime.replaced > 0
     hass.states.async_set(MOTION, "off")
     await until(lambda: runtime.rate == 2)
     # Exclude the last burst frames before recording steady-state latency.
@@ -216,7 +219,7 @@ async def exercise(hass, entity, reader, scripted, disconnect, seconds):
         "LAB "
         + json.dumps(
             {
-                "mode": "scripted" if scripted else "nano_int8",
+                "mode": "scripted" if scripted else "worker",
                 "baseline_median_ms": round(statistics.median(baseline), 2),
                 "disconnect_recovered": disconnect,
                 "observations": finished,

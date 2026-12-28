@@ -95,7 +95,9 @@ class Relay:
         visits=False,
         held_out=False,
         regions=False,
+        mode="int8",
     ):
+        self.mode = mode
         self.scenes = scenes
         self.visits = visits
         self.held_out = held_out
@@ -103,7 +105,7 @@ class Relay:
         self.target = target
         self.disconnect = disconnect
         self.stack = ExitStack()
-        self.payload = pi_bench.worker_payload("int8") if target else None
+        self.payload = pi_bench.worker_payload(self.mode) if target else None
         self.peer = None
         self.starts = 0
 
@@ -111,7 +113,7 @@ class Relay:
         self.peer, _, _ = pi_bench.connect(
             self.stack,
             self.target,
-            "int8",
+            self.mode,
             self.payload,
             scenes=self.scenes,
             multi=True,
@@ -211,7 +213,10 @@ def run(
     held_out=False,
     adaptive=False,
     regions=False,
+    model="nano",
 ):
+    if model not in ("nano", "small") or (model == "small" and (not target or regions)):
+        raise ValueError("Small requires the full-frame Pi lab")
     if regions and (not target or adaptive or (scenes and held_out != "v3")):
         raise ValueError("Regions require the native Pi lab or fixed v3 replay")
     command = core_command(
@@ -232,6 +237,7 @@ def run(
         visits=visits,
         held_out=held_out,
         regions=regions,
+        mode="small" if model == "small" else "int8",
     )
     with relay.stack, ExitStack() as stack:
         if target:
@@ -267,6 +273,8 @@ def run(
         if len(lines) != 1:
             raise RuntimeError("Missing report")
         report = json.loads(lines[0])
+        if target:
+            report["mode"] = "small_448_int8" if model == "small" else "nano_int8"
         if regions and held_out == "v3":
             if expected - 1 != report["frames"] + 2:
                 raise ValueError("Incomplete region replay")
@@ -321,7 +329,10 @@ if __name__ == "__main__":
         action="store_true",
         help="Measure annotated scene accuracy on the Pi",
     )
+    parser.add_argument("--model", choices=("nano", "small"), default="nano")
     args = parser.parse_args()
+    if args.model == "small" and (not args.pi or args.regions):
+        sys.exit("Use --model small with --pi and without --regions")
     if args.regions and (
         not args.pi
         or args.adaptive
@@ -360,6 +371,7 @@ if __name__ == "__main__":
                     visit_hz=args.visits or 2,
                     adaptive=args.adaptive,
                     regions=args.regions,
+                    model=args.model,
                 ),
                 indent=2,
             )
