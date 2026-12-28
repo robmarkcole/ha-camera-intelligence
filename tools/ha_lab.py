@@ -1,6 +1,7 @@
 """Run disposable Core and supervise a session-scoped worker. No listeners."""
 
 import argparse
+import base64
 from contextlib import ExitStack
 import getpass
 import json
@@ -10,9 +11,7 @@ import sys
 import time
 
 from dev import scene_wire, worker
-from tools import dev_ha, pi_bench
-
-COMPONENT = pi_bench.DEV.parent / "custom_components" / "camera_intelligence"
+from tools import dev_ha, package_component, pi_bench
 
 
 REPLY_SIZE = worker.NANO_REPLY.size + scene_wire.SIZE
@@ -29,6 +28,7 @@ def core_command(
     visit_hz=2,
     held_out=False,
     adaptive=False,
+    model="nano",
 ):
     source = "import pathlib, sys\nsys.path[:0] = ['/tmp','/config']\n"
     files = {
@@ -57,12 +57,10 @@ def core_command(
             raise ValueError("Use a real worker and the fixed evaluation schedule")
         for name in ("scenes.py", "metrics.py"):
             files["/tmp/" + name] = pi_bench.DEV / name
-    for path in [
-        *COMPONENT.glob("*.py"),
-        COMPONENT / "manifest.json",
-        COMPONENT / "translations/en.json",
-    ]:
-        files["/config/" + path.relative_to(pi_bench.DEV.parent).as_posix()] = path
+    package = base64.b64encode(package_component.archive()).decode()
+    source += "import base64, io, zipfile\n"
+    source += f"with zipfile.ZipFile(io.BytesIO(base64.b64decode({package!r}))) as z: z.extractall('/config')\n"
+    source += f"MODEL = {model!r}\n"
     # Keep each argument below the Linux per-string limit as allowlists grow.
     wire = files.pop("/tmp/scene_wire.py").read_text()
     source += "pathlib.Path('/tmp/scene_wire.py').write_text(sys.argv.pop())\n"
@@ -108,6 +106,16 @@ class Relay:
         self.payload = pi_bench.worker_payload(self.mode) if target else None
         self.peer = None
         self.starts = 0
+
+    def switch(self, choice):
+        if choice not in (1, 2) or self.scenes or self.regions or not self.target:
+            raise ValueError("Invalid worker selection")
+        mode = ("int8", "small")[choice - 1]
+        payload = pi_bench.worker_payload(mode)
+        self.stack.close()
+        self.peer = None
+        self.mode, self.payload = mode, payload
+        self.start()
 
     def start(self):
         self.peer, _, _ = pi_bench.connect(
@@ -215,7 +223,11 @@ def run(
     regions=False,
     model="nano",
 ):
-    if model not in ("nano", "small") or (model == "small" and (not target or regions)):
+    if model == "both" and (scenes or disconnect):
+        raise ValueError("Use model switching only in the native setup lab")
+    if model not in ("nano", "small", "both") or (
+        model != "nano" and (not target or regions)
+    ):
         raise ValueError("Small requires the full-frame Pi lab")
     if regions and (not target or adaptive or (scenes and held_out != "v3")):
         raise ValueError("Regions require the native Pi lab or fixed v3 replay")
@@ -229,6 +241,7 @@ def run(
         visit_hz=visit_hz,
         held_out=held_out,
         adaptive=adaptive,
+        model=model,
     )
     relay = Relay(
         target,
@@ -260,6 +273,10 @@ def run(
             except EOFError:
                 break
             sequence, length = worker.REQUEST.unpack(header)
+            if sequence == 0 and model == "both":
+                relay.switch(length)
+                pi_bench.upload(core.stdin, worker.READY, 3)
+                continue
             if sequence != expected or not 0 < length <= worker.MAX_BYTES:
                 raise ValueError("Invalid lab frame")
             expected += 1
@@ -273,7 +290,11 @@ def run(
         if len(lines) != 1:
             raise RuntimeError("Missing report")
         report = json.loads(lines[0])
-        if target:
+        if model == "both":
+            if relay.mode != "small" or relay.starts != 2:
+                raise RuntimeError("Incomplete model switch")
+            report["mode"] = "nano_to_small"
+        elif target:
             report["mode"] = "small_448_int8" if model == "small" else "nano_int8"
         if regions and held_out == "v3":
             if expected - 1 != report["frames"] + 2:
@@ -329,10 +350,14 @@ if __name__ == "__main__":
         action="store_true",
         help="Measure annotated scene accuracy on the Pi",
     )
-    parser.add_argument("--model", choices=("nano", "small"), default="nano")
+    parser.add_argument("--model", choices=("nano", "small", "both"), default="nano")
     args = parser.parse_args()
-    if args.model == "small" and (not args.pi or args.regions):
-        sys.exit("Use --model small with --pi and without --regions")
+    if args.model != "nano" and (not args.pi or args.regions):
+        sys.exit("Use Small with --pi and without --regions")
+    if args.model == "both" and (
+        args.scenes or args.visits or args.held_out or args.disconnect
+    ):
+        sys.exit("Use --model both with the native setup lab only")
     if args.regions and (
         not args.pi
         or args.adaptive

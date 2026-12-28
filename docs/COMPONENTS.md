@@ -12,7 +12,7 @@ Use Apache-2.0 for original project code. No model files, weights, training code
 
 ## Synthetic evaluation
 
-Use the same pinned image and bundled Pillow for the procedural street renderer. Shapes, colors and ground truth are generated in memory by project code. No external assets, third-party datasets, calibration or training dependencies are involved. The separate evaluation allowlist contains only hashes of generated JPEGs.
+Use the same pinned image and bundled Pillow for the procedural street renderer and standalone demo camera. Generate both demo frames in an executor during setup. The integration archive contains original code and metadata only. Shapes, colors and ground truth are generated in memory by project code. No external assets, third-party datasets, calibration or training dependencies are involved. The separate evaluation allowlist contains only hashes of generated JPEGs.
 
 ## Integration forms
 

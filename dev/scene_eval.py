@@ -81,9 +81,16 @@ def send(sequence, image):
 
 
 class Evaluation:
+    models = (globals()["MODEL"],)
+
+    async def select(self, model):
+        if model not in self.models:
+            raise ValueError("Unpaired model")
+        return self.infer
+
     def __init__(self, hass, camera, reader):
         self.hass = hass
-        self.camera = camera
+        self.cameras = {CAMERA: camera}
         self.reader = reader
         self.sequence = 0
         self.replies = deque()

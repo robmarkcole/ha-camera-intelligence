@@ -3,10 +3,11 @@
   "config": {
     "step": {
       "user": {
-        "title": "Monitor a synthetic camera",
-        "description": "Use the paired development worker. Motion speeds up sampling while the synthetic motion sensor is on.",
+        "title": "Camera and model",
+        "description": "Choose a generated camera and an available model. Scripted detections simulate arrivals without running a model. RF-DETR requires a paired lab worker.",
         "data": {
-          "camera": "Development camera",
+          "camera": "Synthetic camera",
+          "model": "Detection model",
           "zone": "Alert zone",
           "baseline": "Baseline samples per second",
           "adaptive": "Samples per second after an uncertain detection",
@@ -15,20 +16,22 @@
       }
     },
     "abort": {
-      "lab_required": "Start the isolated development lab first.",
       "already_configured": "This lab is already configured."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Sampling and alerts",
+        "title": "Camera and model",
         "data": {
+          "camera": "Synthetic camera",
+          "model": "Detection model",
           "zone": "Alert zone",
           "baseline": "Baseline samples per second",
           "adaptive": "Samples per second after an uncertain detection",
           "motion": "Samples per second during motion"
-        }
+        },
+        "description": "Choose a generated camera and an available model. Scripted detections simulate arrivals without running a model. RF-DETR requires a paired lab worker."
       }
     }
   }

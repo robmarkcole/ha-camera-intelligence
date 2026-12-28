@@ -10,9 +10,11 @@ import sys
 if sys.argv != ["-c"] or "__file__" in globals():
     raise SystemExit("Use the isolated HA lab launcher")
 
+from homeassistant.components import camera as ha_camera
 from homeassistant.config_entries import ConfigEntryState, SOURCE_USER
 from homeassistant.core import callback
 
+import probatio
 import scene_wire
 import worker
 from benchmark import make_jpeg
@@ -39,6 +41,16 @@ class AlternatingCamera(SyntheticCamera):
         return self.frames[self.index % 2]
 
 
+class FixedCamera(SyntheticCamera):
+    _attr_name = "Synthetic fixed view"
+    _attr_unique_id = "synthetic_fixed"
+    samples = 0
+
+    async def async_camera_image(self, width=None, height=None):
+        self.samples += 1
+        return self.frame
+
+
 def prepare(sequence, image):
     fixture = worker.identify(image)
     if fixture not in (2, 3):
@@ -54,12 +66,35 @@ def send(packet):
 class Session:
     """One outstanding reply across entry reloads and timeouts."""
 
-    def __init__(self, hass, camera, reader):
+    def __init__(self, hass, camera, fixed, reader):
+        self.models = (
+            ("scripted",)
+            if SCRIPTED
+            else (("nano", "small") if MODEL == "both" else (MODEL,))
+        )
+        self.active = self.models[0]
         self.hass = hass
-        self.camera = camera
+        self.cameras = {CAMERA: camera, fixed.entity_id: fixed}
         self.reader = reader
         self.sequence = 0
         self.waiting = False
+
+    async def select(self, model):
+        if model not in self.models:
+            raise ValueError("Unpaired model")
+        if model != self.active:
+            async with asyncio.timeout(60):
+                if self.waiting:
+                    await self.reader.readexactly(
+                        worker.NANO_REPLY.size + scene_wire.SIZE
+                    )
+                    self.waiting = False
+                packet = worker.REQUEST.pack(0, self.models.index(model) + 1)
+                await self.hass.async_add_executor_job(send, packet)
+                if await self.reader.readexactly(4) != worker.READY:
+                    raise RuntimeError("Worker switch failed")
+                self.active = model
+        return self.infer
 
     async def infer(self, image):
         if self.waiting:
@@ -87,6 +122,49 @@ async def until(predicate, timeout=20):
             await asyncio.sleep(0.03)
 
 
+async def exercise_install(hass, begin):
+    """Install and reconfigure without injecting a session."""
+    entries = hass.config_entries
+    form = await begin()
+    assert form["type"] == "form"
+    for invalid in ({"camera": CAMERA}, {"model": "small"}):
+        try:
+            form["data_schema"](invalid)
+        except probatio.MultipleInvalid:
+            pass
+        else:
+            raise AssertionError("Unavailable source or model accepted")
+    config = {"camera": "street", "model": "demo", "baseline": "2", "motion": "off"}
+    result = await entries.flow.async_configure(form["flow_id"], config)
+    entry = result["result"]
+    await until(lambda: entry.state == ConfigEntryState.LOADED)
+    first = entry.runtime_data
+    await until(lambda: first.completed >= 2)
+    assert first.demo_camera.source == "street"
+    assert (await begin())["type"] == "abort"
+    options = await entries.options.async_init(entry.entry_id)
+    await entries.options.async_configure(
+        options["flow_id"], {**config, "camera": "walk"}
+    )
+    await until(
+        lambda: (
+            first.task.done()
+            and entry.state == ConfigEntryState.LOADED
+            and entry.runtime_data is not first
+        )
+    )
+    second = entry.runtime_data
+    await until(lambda: second.completed >= 2)
+    assert second.demo_camera.source == "walk"
+    assert second.errors == 0
+    assert await entries.async_reload(entry.entry_id)
+    restored = entry.runtime_data
+    await until(lambda: restored.completed >= 1)
+    assert restored.demo_camera.source == "walk" and second.task.done()
+    await entries.async_remove(entry.entry_id)
+    assert restored.task.done() and entries.async_get_entry(entry.entry_id) is None
+
+
 async def exercise(hass, entity, reader, scripted, disconnect, seconds):
     entity.frames = [
         await hass.async_add_executor_job(make_jpeg, 1280, 720, i) for i in range(2)
@@ -97,9 +175,12 @@ async def exercise(hass, entity, reader, scripted, disconnect, seconds):
     async def begin():
         return await entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
 
-    denied = await begin()
-    assert denied["type"] == "abort" and denied["reason"] == "lab_required"
-    hass.data[LAB] = Session(hass, entity, reader)
+    if scripted:
+        await exercise_install(hass, begin)
+    fixed = FixedCamera()
+    fixed.frame = entity.frames[0]
+    await hass.data[ha_camera.DATA_COMPONENT].async_add_entities([fixed])
+    hass.data[LAB] = Session(hass, entity, fixed, reader)
     observations, detections = [], []
     initial = []
 
@@ -189,18 +270,28 @@ async def exercise(hass, entity, reader, scripted, disconnect, seconds):
     assert options["type"] == "form"
     await entries.options.async_configure(
         options["flow_id"],
-        {"baseline": "1", "motion": "off", "zone": "right", "adaptive": "3"},
+        {
+            "baseline": "1",
+            "motion": "off",
+            "zone": "right",
+            "adaptive": "3",
+            "camera": fixed.entity_id,
+            "model": hass.data[LAB].models[-1],
+        },
     )
     await until(
         lambda: (
             runtime.task.done()
             and entry.state == ConfigEntryState.LOADED
             and entry.runtime_data is not runtime
-        )
+        ),
+        timeout=70,
     )
     updated = entry.runtime_data
+    assert hass.data[LAB].active == hass.data[LAB].models[-1]
     hass.states.async_set(MOTION, "on")
     await until(lambda: updated.completed >= 2)
+    assert fixed.samples >= 2 and entry.options["camera"] == fixed.entity_id
     assert updated.adaptive and updated.rate == 1 and updated.zone == "right"
     unloaded = await entries.async_unload(entry.entry_id)
     assert unloaded
@@ -254,6 +345,6 @@ if __name__ == "__main__":
     seconds = globals()["SECONDS"]
     asyncio.run(
         asyncio.wait_for(
-            main(globals()["SCRIPTED"], globals()["DISCONNECT"], seconds), 105 + seconds
+            main(globals()["SCRIPTED"], globals()["DISCONNECT"], seconds), 170 + seconds
         )
     )

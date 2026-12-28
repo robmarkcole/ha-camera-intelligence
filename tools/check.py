@@ -52,6 +52,8 @@ def check_components():
             allowed = set(sys.stdlib_module_names)
             if folder == component:
                 allowed.update({"homeassistant", "probatio"})
+                if path.stem == "camera":
+                    allowed.add("PIL")
             if folder == "tools":
                 allowed.update({"privacy", "tools"})
             if folder == "tools" and path.name in (
@@ -84,6 +86,7 @@ def check_components():
                     }
                 )
             if folder == "dev" and path.name == "integration.py":
+                allowed.add("probatio")
                 allowed.update(
                     {
                         "homeassistant",

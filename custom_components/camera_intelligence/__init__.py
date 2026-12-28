@@ -1,39 +1,53 @@
-"""Native Home Assistant adapter restricted to an injected development session."""
+"""Native Home Assistant adapter for synthetic development sessions."""
 
 import asyncio
 from contextlib import suppress
 
-from homeassistant.components import camera
+from homeassistant.components import camera as ha_camera
 from homeassistant.const import Platform, STATE_ON
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import CAMERA, DETECTION, LAB, MOTION, OBSERVATION, SIGNAL
+from .camera import DemoCamera, render
+from .const import DETECTION, LAB, MOTION, OBSERVATION, SIGNAL, available
 from .scheduler import LABELS, ZONES, Scheduler, in_zone
 
-PLATFORMS = (Platform.SENSOR, Platform.BINARY_SENSOR, Platform.EVENT)
+PLATFORMS = (Platform.CAMERA, Platform.SENSOR, Platform.BINARY_SENSOR, Platform.EVENT)
 
 
 async def async_setup_entry(hass, entry):
     lab = hass.data.get(LAB)
     zone = entry.options.get("zone", "full")
+    cameras, models = available(lab)
+    source = entry.options.get("camera", entry.data.get("camera"))
+    model = entry.options.get("model", "nano")
     if (
-        lab is None
+        source not in cameras
+        or model not in models
+        or (lab is None and entry.options.get("motion") != "off")
         or zone not in ZONES
-        or entry.data.get("camera") != CAMERA
         or entry.options.get("baseline") not in ("1", "2")
         or entry.options.get("adaptive", "off") not in ("off", "3")
         or entry.options.get("motion") not in ("off", "2", "4")
     ):
         return False
 
+    if lab is None:
+        frames = await hass.async_add_executor_job(render, source)
+        entity = DemoCamera(source, frames)
+        infer = entity.infer
+    else:
+        entity = lab.cameras[source]
+        infer = await lab.select(model)
+
     async def capture():
         try:
-            if camera.get_camera_from_entity_id(hass, CAMERA) is not lab.camera:
+            key = entity.entity_id if lab is None else source
+            if not key or ha_camera.get_camera_from_entity_id(hass, key) is not entity:
                 raise ValueError("Unpaired input")
-            return (await camera.async_get_image(hass, CAMERA)).content
+            return (await ha_camera.async_get_image(hass, key)).content
         except HomeAssistantError as exc:
             raise RuntimeError("Synthetic source unavailable") from exc
 
@@ -83,13 +97,14 @@ async def async_setup_entry(hass, entry):
     motion = entry.options["motion"]
     runtime = Scheduler(
         capture,
-        lab.infer,
+        infer,
         publish,
         int(entry.options["baseline"]),
         0 if motion == "off" else int(motion),
         zone=zone,
         adaptive=entry.options.get("adaptive") == "3",
     )
+    runtime.demo_camera = entity if lab is None else None
     entry.runtime_data = runtime
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 

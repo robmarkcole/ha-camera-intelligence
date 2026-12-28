@@ -1,6 +1,57 @@
 # Native integration lab
 
-[Camera Intelligence](../custom_components/camera_intelligence) is a Home Assistant custom integration for **disposable development Core only**. The setup form aborts outside an injected lab session. Do not copy it into a household installation. There is no remote HA option, published port, direct camera access, model download or persistent host service.
+[Camera Intelligence](../custom_components/camera_intelligence) is a Home Assistant custom integration for **disposable development Core only**. Standalone installs run a scripted demonstration. A paired development session enables verified model inference. Do not copy it into a household installation. There is no remote HA option, published port, direct camera access, model download or persistent host service.
+
+## Manual installation
+
+1. From a trusted checkout run `python3 -I tools/check.py`, then
+   `python3 -B -m tools.package_component ../camera-intelligence-dev.zip`.
+   Use a new destination. The deterministic archive includes only tracked
+   component files from the working tree.
+2. Extract at the root of a disposable development HA configuration.
+   Check that `custom_components/camera_intelligence/manifest.json` is
+   directly under that root. Restart Core.
+3. Under **Settings → Devices & services → Add integration**, search for
+   **Camera Intelligence**. Choose **Synthetic street** or **Synthetic footpath**,
+   **Scripted demo (no inference)**, an alert zone and a sampling rate.
+   Leave the full zone selected to see every arrival. Motion is off in the demo.
+4. The camera alternates every five seconds between an empty view and a
+   vehicle or person. The connected, latency and arrival entities use the
+   same scheduler as the lab. Open **Configure** to change settings.
+   Saving reloads the entry. Removing the entry stops sampling and removes
+   its entities. Delete only the component directory and restart to uninstall.
+
+The ZIP cannot connect to arbitrary cameras or workers. It contains no
+weights. The standalone form offers only the scripted model. Model selection
+in a paired lab is limited to that session's capabilities. An unavailable
+saved selection fails setup. The lab runs headlessly with no published web port.
+
+## Switch paired models
+
+Place the verified Nano INT8 and [Small 448 INT8](SMALL.md) graphs beside
+the approved runtime wheels. In the dedicated lab run
+`python3 -B -m tools.ha_lab --pi --model both`. The setup flow starts
+with Nano and the alternating generated camera. The options flow selects
+Small and the fixed generated camera. Single-model runs expose just their
+selected worker. The scored replays keep one camera and one model throughout.
+
+Only the dual-model session accepts a control header on the Core-to-relay
+pipe. Sequence zero and choice 1 or 2 select Nano or Small. The relay verifies
+the requested payload, closes the old worker, starts the selected one and
+acknowledges readiness before the next frame. The Pi protocol is unchanged.
+No URL, path, credentials or arbitrary command is accepted by the form.
+
+## Development checks
+
+Core 2026.12.2 loaded the archive in a fresh isolated instance with no
+preconfigured cameras. Config and options flow tests covered invalid choices,
+duplicate setup, camera changes, reload, removal and scripted disconnect
+recovery. A separate local subprocess run on Apple silicon used both pinned
+graphs, observed two worker starts and delivered 25 observations across the
+model change. Small reproduced 55 matches and zero false positives on the
+64 generated scenes. These tests exercised the form handlers headlessly.
+Browser rendering, Pi model switching, production pairing and upgrades
+remain unverified.
 
 ## Run
 
@@ -18,11 +69,11 @@ python3 -B -m tools.ha_lab --pi --seconds 30
 python3 -B -m tools.ha_lab --pi --disconnect
 ```
 
-Each command starts a new isolated session. The worker stays warm through sampling and options reload. The second Pi command deliberately terminates its own SSH worker on request eight, verifies that connectivity goes offline and waits for a fresh verified session. Reconnection includes uploading and verifying the artifacts again. Keep these fault tests in an authorized lab only. The worker and temporary Core configuration disappear at the end.
+Each command starts a new isolated session. The worker stays warm through sampling and same-model options reload. The second Pi command deliberately terminates its own SSH worker on request eight, verifies that connectivity goes offline and waits for a fresh verified session. Reconnection includes uploading and verifying the artifacts again. Keep these fault tests in an authorized lab only. The worker and temporary Core configuration disappear at the end.
 
 ## What the integration does
 
-The launcher places the reviewed component in the container's temporary config and bootstraps Core. It drives HA's real config and options flows headlessly. No web interface is exposed. The setup form selects the one registered synthetic camera. The adapter verifies object identity before retrieval. Only the two approved textured 720p JPEGs pass the frame checks on the way to inference.
+The launcher places the reviewed component in the container's temporary config and bootstraps Core. It drives HA's real config and options flows headlessly. No web interface is exposed. The native lab offers alternating and fixed synthetic cameras. Scored replay restricts selection to its registered input. The adapter verifies object identity before retrieval. Only the two approved textured 720p JPEGs pass the frame checks on the way to inference.
 
 | Setting | Values | Default |
 | --- | --- | --- |

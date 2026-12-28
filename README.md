@@ -28,6 +28,15 @@ A disposable Core instance creates a synthetic camera. The test retrieves a gene
 
 The container has no network, host mounts, published ports or persistent HA config. There is no target selector. **Dev HA only.** Never supply a household instance, camera feed, real configuration, identifiers or private data. See [privacy and incident handling](SECURITY.md).
 
+## Install in development HA
+
+Build a [development ZIP](docs/INTEGRATION.md#manual-installation) with
+`python3 -B -m tools.package_component ../camera-intelligence-dev.zip`.
+Extract it in the disposable HA configuration directory and restart Core.
+Choose **Settings → Devices & services → Add integration → Camera Intelligence**.
+Select a generated street or footpath camera. Standalone installations use
+scripted detections. Real RF-DETR choices require the isolated lab worker.
+
 ## Exercise the native integration
 
 The [integration lab](docs/INTEGRATION.md) runs the actual HA config and options flows, camera API, event and sensor platforms, and bounded scheduler. Start with the scripted lab after pulling the pinned image.

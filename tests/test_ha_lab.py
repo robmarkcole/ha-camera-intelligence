@@ -1,15 +1,76 @@
 """Lab isolation and reconnect tests without HA, network or camera hardware."""
 
 import io
+import json
+from zipfile import ZipFile
 import os
 import unittest
 from unittest.mock import patch
 
 from dev import scene_wire, worker
-from tools import ha_lab, pi_bench, privacy
+from tools import ha_lab, package_component, pi_bench, privacy
 
 
 class LabBoundaryTests(unittest.TestCase):
+    def test_archive_is_repeatable_and_self_contained(self):
+        raw = package_component.archive()
+        self.assertEqual(raw, package_component.archive())
+        with ZipFile(io.BytesIO(raw)) as package:
+            prefix = package_component.PREFIX
+            self.assertEqual(
+                set(package.namelist()),
+                {
+                    prefix + path
+                    for path in (
+                        "__init__.py",
+                        "camera" + ".py",
+                        "binary_sensor.py",
+                        "event.py",
+                        "sensor.py",
+                        "const.py",
+                        "config_flow.py",
+                        "scheduler.py",
+                        "entity.py",
+                        "diagnostics.py",
+                        "manifest.json",
+                        "translations/en.json",
+                    )
+                },
+            )
+            translations = json.loads(package.read(prefix + "translations/en.json"))
+            for flow, step in (("config", "user"), ("options", "init")):
+                fields = translations[flow]["step"][step]["data"]
+                self.assertTrue({"camera", "model"} <= fields.keys())
+
+    def test_switch_requires_verified_payload_before_closing_worker(self):
+        with patch.object(pi_bench, "worker_payload", return_value=b"nano"):
+            relay = ha_lab.Relay("fixture", False)
+        stopped = []
+        relay.stack.callback(stopped.append, True)
+        with patch.object(pi_bench, "worker_payload", side_effect=ValueError):
+            with self.assertRaises(ValueError):
+                relay.switch(2)
+        self.assertFalse(stopped)
+        with (
+            patch.object(pi_bench, "worker_payload", return_value=b"small"),
+            patch.object(relay, "start") as start,
+        ):
+            relay.switch(2)
+            start.assert_called_once()
+        self.assertEqual(stopped, [True])
+        self.assertEqual((relay.mode, relay.payload), ("small", b"small"))
+        with self.assertRaises(ValueError):
+            relay.switch(0)
+
+    def test_dual_model_lab_excludes_unpaired_and_scored_runs(self):
+        for args in (
+            {},
+            {"target": "fixture", "scenes": True},
+            {"target": "fixture", "regions": True},
+        ):
+            with self.assertRaises(ValueError):
+                ha_lab.run(model="both", **args)
+
     def test_only_reviewed_component_paths_are_allowed(self):
         prefix = b"custom_components/camera_intelligence/"
         for suffix in (b"config_flow.py", b"manifest.json", b"translations/en.json"):
