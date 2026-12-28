@@ -10,6 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event
 
+from .pairing import detect
 from .camera import DemoCamera, render
 from .const import DETECTION, LAB, MOTION, OBSERVATION, SIGNAL, available
 from .scheduler import LABELS, ZONES, Scheduler, in_zone
@@ -20,7 +21,10 @@ PLATFORMS = (Platform.CAMERA, Platform.SENSOR, Platform.BINARY_SENSOR, Platform.
 async def async_setup_entry(hass, entry):
     lab = hass.data.get(LAB)
     zone = entry.options.get("zone", "full")
-    cameras, models = available(lab)
+    remote = entry.data.get("worker")
+    if lab is not None and remote is not None:
+        return False
+    cameras, models = available(lab, remote)
     source = entry.options.get("camera", entry.data.get("camera"))
     model = entry.options.get("model", "nano")
     if (
@@ -37,7 +41,14 @@ async def async_setup_entry(hass, entry):
     if lab is None:
         frames = await hass.async_add_executor_job(render, source)
         entity = DemoCamera(source, frames)
-        infer = entity.infer
+        if remote:
+
+            async def infer(image):
+                if image not in frames:
+                    raise ValueError("Unexpected generated frame")
+                return await detect(remote, model, image)
+        else:
+            infer = entity.infer
     else:
         entity = lab.cameras[source]
         infer = await lab.select(model)

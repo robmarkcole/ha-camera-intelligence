@@ -11,12 +11,36 @@
           "zone": "Alert zone",
           "baseline": "Baseline samples per second",
           "adaptive": "Samples per second after an uncertain detection",
+          "motion": "Samples per second during motion",
+          "connect_worker": "Pair an HTTPS worker instead of using the demo settings above"
+        }
+      },
+      "worker": {
+        "title": "Camera and model",
+        "description": "Paired. Select a generated camera and a verified model. Finish setup to save the pairing.",
+        "data": {
+          "camera": "Synthetic camera",
+          "model": "Detection model",
+          "zone": "Alert zone",
+          "baseline": "Baseline samples per second",
+          "adaptive": "Samples per second after an uncertain detection",
           "motion": "Samples per second during motion"
+        }
+      },
+      "pair": {
+        "title": "Pair an inference worker",
+        "description": "Enter the worker\u2019s private IPv4 address and the full one-time invitation from its local console. The invitation expires in five minutes.",
+        "data": {
+          "address": "Worker address (optional port)",
+          "invitation": "One-time invitation"
         }
       }
     },
     "abort": {
       "already_configured": "This lab is already configured."
+    },
+    "error": {
+      "pair_failed": "Check the worker address and invitation. Generate a new invitation if it has expired."
     }
   },
   "options": {

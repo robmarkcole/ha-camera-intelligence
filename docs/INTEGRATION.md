@@ -21,10 +21,7 @@
    Saving reloads the entry. Removing the entry stops sampling and removes
    its entities. Delete only the component directory and restart to uninstall.
 
-The ZIP cannot connect to arbitrary cameras or workers. It contains no
-weights. The standalone form offers only the scripted model. Model selection
-in a paired lab is limited to that session's capabilities. An unavailable
-saved selection fails setup. The lab runs headlessly with no published web port.
+The ZIP includes no weights. To use the real models, enable **Pair an HTTPS worker** in setup and follow the [Docker lab](WORKER.md). The initial demo settings are ignored for pairing. Only generated images are supported. The injected session below remains available for benchmarking.
 
 ## Switch paired models
 

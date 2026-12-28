@@ -1,15 +1,30 @@
 """Generated cameras for a standalone development install."""
 
 import io
+import random
 from time import monotonic
 
 from homeassistant.components.camera import Camera
 from PIL import Image, ImageDraw
 
-from .const import DEMO_CAMERAS, DOMAIN
+from .const import DEMO_CAMERAS, REMOTE_CAMERAS, DOMAIN
+
+
+def texture(index):
+    # Match the worker's pinned, generated 720p lab input.
+    rng = random.Random(1280 + index)
+    image = Image.frombytes("L", (320, 180), rng.randbytes(320 * 180))
+    image = image.resize((1280, 720), Image.Resampling.BILINEAR).convert("RGB")
+    image.paste("orange" if index else "blue", (320, 180, 640, 360))
+    with io.BytesIO() as buf:
+        image.save(buf, "JPEG", quality=80)
+        return buf.getvalue()
 
 
 def render(source):
+    if source in REMOTE_CAMERAS:
+        first = texture(0)
+        return [first, texture(1) if source == "alternating" else first]
     frames = []
     for visible in (False, True):
         image = Image.new("RGB", (640, 360), "#a1c8db")
@@ -37,12 +52,14 @@ def render(source):
 class DemoCamera(Camera):
     def __init__(self, source, frames):
         super().__init__()
-        self._attr_name = DEMO_CAMERAS[source]
+        self._attr_name = (DEMO_CAMERAS | REMOTE_CAMERAS)[source]
         self._attr_unique_id = f"{DOMAIN}_demo"
         self.source = source
         self.frames = frames
 
     async def async_camera_image(self, width=None, height=None):
+        if self.source in REMOTE_CAMERAS:
+            return self.frames[int(monotonic() * 2) % 2]
         return self.frames[int(monotonic() // 5) % 2]
 
     async def infer(self, content):

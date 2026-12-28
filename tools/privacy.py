@@ -13,6 +13,8 @@ MAX_BYTES = 256 * 1024
 ROOT = Path(__file__).resolve().parents[1]
 SPECIAL = {
     "LICENSE",
+    "worker/Dockerfile",
+    "worker/requirements.txt",
     "custom_components/camera_intelligence/manifest.json",
     "custom_components/camera_intelligence/translations/en.json",
     ".gitignore",

@@ -17,7 +17,15 @@ MODELS = {
 }
 
 
-def available(lab):
+REMOTE_CAMERAS = {
+    "alternating": "Synthetic alternating view",
+    "fixed": "Synthetic fixed view",
+}
+
+
+def available(lab, remote=None):
+    if remote:
+        return REMOTE_CAMERAS, {k: MODELS[k] for k in remote["models"]}
     if lab is None:
         return DEMO_CAMERAS, {"demo": MODELS["demo"]}
     return {k: entity.name for k, entity in lab.cameras.items()}, {

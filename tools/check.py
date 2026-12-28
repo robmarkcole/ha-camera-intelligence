@@ -1,6 +1,7 @@
 """One offline gate for contributors and CI. Run privacy checks first."""
 
 import ast
+import hashlib
 import json
 import re
 import subprocess
@@ -27,7 +28,12 @@ def check_components():
         r"ghcr.io/home-assistant/home-assistant@sha256:[0-9a-f]{64}", images[0]
     ):
         sys.exit("Review the dev image")
-    for pin in actions + images:
+    worker = ROOT / "worker"
+    base = (worker / "Dockerfile").read_text().splitlines()[0].removeprefix("FROM ")
+    if not re.fullmatch(r"python:3[.]13-slim-trixie@sha256:[0-9a-f]{64}", base):
+        sys.exit("Review the worker base")
+    wheels = hashlib.sha256((worker / "requirements.txt").read_bytes()).hexdigest()
+    for pin in actions + images + [base, wheels]:
         if pin not in ledger:
             sys.exit("Missing component review for pinned dependency")
     nano = (ROOT / "dev/nano.py").read_text()
@@ -52,6 +58,8 @@ def check_components():
             allowed = set(sys.stdlib_module_names)
             if folder == component:
                 allowed.update({"homeassistant", "probatio"})
+                if path.stem == "pairing":
+                    allowed.add("aiohttp")
                 if path.stem == "camera":
                     allowed.add("PIL")
             if folder == "tools":
@@ -62,6 +70,8 @@ def check_components():
                 "export_scenes.py",
             ):
                 allowed.add("dev")
+            if folder == "dev" and path.stem == "https_worker":
+                allowed.update({"dev", "onnxruntime", "numpy", "PIL"})
             if folder == "dev" and path.name == "nano.py":
                 allowed.update({"onnxruntime", "packaging", "numpy", "PIL"})
             if folder == "tests":

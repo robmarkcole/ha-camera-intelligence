@@ -27,6 +27,7 @@ class LabBoundaryTests(unittest.TestCase):
                         "binary_sensor.py",
                         "event.py",
                         "sensor.py",
+                        "pairing.py",
                         "const.py",
                         "config_flow.py",
                         "scheduler.py",

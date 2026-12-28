@@ -2,6 +2,12 @@
 
 Use Apache-2.0 for original project code. No model files, weights, training code or third-party Python packages ship with this repository. No account or API key is required by the test loop.
 
+## Development worker
+
+The local ARM64 build uses the official Python image pinned to `python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f`. Python uses the PSF license. The Debian base includes OpenSSL for local certificate creation. Use the bundled aiohttp client in dev Core (Apache-2.0). No HA package installation. These decisions cover local testing only. Review all base packages and notices separately before distribution.
+
+[Wheel hashes](../worker/requirements.txt) cover the existing [runtime versions and licenses](NANO_LICENSES.md), including binary wheels for NumPy, Pillow and packaging in place of host packages. Reviewed requirements digest `41065f19122b73d041d1551fa93da507db1b49c6b2e1c8d885f0cd997967d481`. See [worker boundaries](WORKER.md).
+
 ## Approved scope
 
 | Component | Evidence and decision |
