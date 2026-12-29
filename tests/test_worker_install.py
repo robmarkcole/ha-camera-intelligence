@@ -93,7 +93,7 @@ class InstallTests(unittest.TestCase):
         def run(*args):
             calls.append(args)
             if args[:2] == ("image", "inspect"):
-                return "1 sha256:" + "a" * 64
+                return "2 sha256:" + "a" * 64
             if args[:2] == ("volume", "ls"):
                 return ctl.VOLUME
             if args[:2] == ("volume", "inspect"):
@@ -109,6 +109,9 @@ class InstallTests(unittest.TestCase):
                 patch.object(ctl, "wait_ready"),
             ):
                 ctl.install(path, None, None)
+                self.assertNotIn("WORKER_EVALUATION=1", calls[-1])
+                ctl.install(path, None, None, evaluation=True)
+                self.assertIn("WORKER_EVALUATION=1", calls[-1])
         self.assertFalse(any(c[:2] == ("volume", "create") for c in calls))
         args = calls[-1]
         self.assertEqual(args[0], "run")

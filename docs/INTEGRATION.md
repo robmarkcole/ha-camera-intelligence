@@ -21,7 +21,46 @@
    Saving reloads the entry. Removing the entry stops sampling and removes
    its entities. Delete only the component directory and restart to uninstall.
 
-The ZIP includes no weights. To use the real models, enable **Pair an HTTPS worker** in setup and follow the [Docker lab](WORKER.md). The initial demo settings are ignored for pairing. Only generated images are supported. The injected session below remains available for benchmarking.
+The ZIP includes no weights. To use the real models, enable **Pair an HTTPS worker** in setup and follow the [Docker lab](WORKER.md). The initial demo settings are ignored for pairing. The default worker accepts only generated fixtures. The injected session below remains available for benchmarking.
+
+## Camera evaluation
+
+Use a disposable, isolated Core instance with a generated JPEG camera. Keep
+Recorder, external access and automations disabled. This is a development
+preview. Household deployment and real-world accuracy remain unvalidated.
+
+1. Follow the [worker instructions](WORKER.md#evaluation-mode) with a new
+   evaluation pairing. Choose **Pair an HTTPS worker** during setup.
+2. Choose the source camera, model and rate. Small defaults to one sample per
+   second when available. Submitting without checking consent keeps processing
+   paused. Check the box and submit to start. Consent persists across restarts.
+3. Add **Camera intelligence detections** to a separate picture entity card
+   with live view. Keep the source card for comparison. The server returns
+   the latest annotated snapshot, up to 1280 by 720, or a waiting image on
+   failure or after four seconds without a fresh result. Client refresh and
+   buffering can vary. Cyan indicates vehicles and amber indicates people.
+4. Open **Configure** and submit with consent unchecked to pause and clear
+   the preview. Every options submission requires fresh consent to run.
+   Pause before changing the source behind an existing entity ID. Revoke
+   the worker grant separately when retiring the test.
+
+Treat the second camera as a separate permission boundary. Anyone with access
+to that entity may see the source pixels. Restrict access to both cameras.
+The integration keeps the current preview in memory and publishes no arrival
+or observation events in evaluation mode. HA can retain diagnostic history
+if Recorder is enabled. Client caches and independent camera recordings
+are outside the integration's control.
+
+The latency sensor measures snapshot request through overlay generation,
+excluding camera exposure delay and dashboard delivery. Compare counter
+differences within one uninterrupted session. Completed samples can include
+duplicate source frames. Total boxes count accepted observations across
+frames, including repeat sightings. They cannot measure unique visitors,
+precision or recall. Counters reset on reload.
+
+In disposable Core, a generated camera and paired Small worker exercised
+setup with consent off, enabling through options, receiving results without
+arrival events and pausing again. The scripted lab remains a separate test.
 
 ## Switch paired models
 

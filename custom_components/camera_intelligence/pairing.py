@@ -32,7 +32,14 @@ async def request(config, path, body=None, model=None):
     if path != "/pair":
         headers["Authorization"] = "Bearer " + config["key"]
     if model:
-        headers.update({"Content-Type": "image/jpeg", "X-Model": model})
+        headers.update(
+            {
+                "Content-Type": "application/octet-stream"
+                if path == "/evaluate"
+                else "image/jpeg",
+                "X-Model": model,
+            }
+        )
     try:
         pin = aiohttp.Fingerprint(bytes.fromhex(config["pin"]))
         async with (
@@ -80,12 +87,15 @@ async def pair(address, invitation):
     models = result.get("models")
     if models not in (["nano"], ["small"], ["nano", "small"]):
         raise ValueError("Unknown models")
+    config["evaluation"] = result.get("evaluation") is True
     config["models"] = models
     return config
 
 
 async def detect(config, model, image):
-    data = await request(config, "/detect", image, model)
+    data = await request(
+        config, "/evaluate" if config.get("evaluation") else "/detect", image, model
+    )
     try:
         if data["model"] != model or not isinstance(data["objects"], list):
             raise ValueError("Wrong worker reply")

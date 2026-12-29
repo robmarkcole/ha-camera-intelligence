@@ -141,8 +141,10 @@ def wait_ready():
     )
 
 
-def install(models, bind, client):
+def install(models, bind, client, evaluation=False):
     args = network(bind, client)
+    if evaluation:
+        args.extend(["-e", "WORKER_EVALUATION=1"])
     mounts = []
     for filename in ("model_int8.onnx", "small_448_int8.onnx"):
         path = models.resolve(strict=True) / filename
@@ -161,7 +163,7 @@ def install(models, bind, client):
         '{{index .Config.Labels "camera-intelligence.worker"}} {{.Id}}',
         IMAGE,
     )
-    if not re.fullmatch(r"1 sha256:[a-f0-9]{64}", image):
+    if not re.fullmatch(r"2 sha256:[a-f0-9]{64}", image):
         raise ValueError("Build or load the current worker image first")
     if NAME in docker("ps", "-a", "--format", "{{.Names}}").splitlines():
         raise ValueError("Container already exists. Use status or start.")
@@ -218,13 +220,18 @@ def main():
     setup.add_argument("models", type=Path)
     setup.add_argument("--bind")
     setup.add_argument("--client")
+    setup.add_argument(
+        "--evaluation",
+        action="store_true",
+        help="Accept exact-size RGB snapshots from the paired client",
+    )
     for action in ("status", "start", "stop", "restart", "pair", "revoke", "remove"):
         commands.add_parser(action)
     args = cli.parse_args()
     if args.action == "build":
         build(args.wheels)
     elif args.action == "install":
-        install(args.models, args.bind, args.client)
+        install(args.models, args.bind, args.client, args.evaluation)
     elif args.action == "status":
         status()
     else:

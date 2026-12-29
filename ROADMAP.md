@@ -16,6 +16,7 @@ Aim for useful local notifications on hardware people already own. One camera, o
 
 - Start with a native Home Assistant integration and UI setup. Determine the supported distribution channel before making store claims. An optional same-host HA app can package a worker later if measured spare capacity allows it. HA hardware never has to run inference.
 - Use a separate paired worker. Start with a Python prototype and a native inference runtime, subject to component review. Profile decode, resizing, inference and queueing before deciding whether any service needs Rust.
+- A [dev camera preview](docs/INTEGRATION.md#camera-evaluation) supports explicit opt-in with aggregate diagnostics. Evaluate source freshness, entity permissions and failure recovery before considering deployment.
 - Keep RF-DETR Nano as the default. Compare [Small 448 INT8](docs/SMALL.md) on generated inputs in dev HA. The first benchmark compares dynamic INT8 and FP32 with runtime dimensions fixed. Compare a separately reviewed static-shape ONNX INT8 candidate with a reference on the same synthetic scenes. Record accuracy loss, thermal behavior, CPU and peak memory. Keep one warm model. No implicit fallbacks to unreviewed artifacts.
 - Use motion or an HA trigger to prioritize work, plus bounded sampling to catch missed motion. Start with one camera. Add fair scheduling across cameras only after one stream is reliable.
 - No MQTT broker, NVR, continuous video, plate recognition, direct camera credentials, hosted inference, general chat model calls or required third-party accounts.

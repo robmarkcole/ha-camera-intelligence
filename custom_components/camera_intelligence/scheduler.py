@@ -182,6 +182,7 @@ class Scheduler:
         *,
         zone="full",
         adaptive=False,
+        renderer=None,
     ):
         if zone not in ZONES:
             raise ValueError("Unknown alert zone")
@@ -197,6 +198,10 @@ class Scheduler:
         self.motion = motion
         self.motion_rate = 0
         self.motion_wake = False
+        self.renderer = renderer
+        self.preview = None
+        self.counts = {k: 0 for k in LABELS}
+        self.totals = self.counts.copy()
         self.adaptive = adaptive
         self.burst_remaining = 0
         self.burst_after = 0
@@ -217,6 +222,11 @@ class Scheduler:
 
     def diagnostics(self):
         return {
+            **(
+                {"counts": self.counts.copy(), "total_boxes": self.totals.copy()}
+                if self.renderer
+                else {}
+            ),
             "online": self.online,
             "target_hz": self.rate,
             "adaptive": self.adaptive,
@@ -276,6 +286,7 @@ class Scheduler:
         self.frames.put_nowait((start, self.clock(), image, self.captured))
 
     def fail(self, error=None):
+        self.preview = None
         if isinstance(error, TimeoutError):
             self.timeouts += 1
         self.online = False
@@ -385,6 +396,22 @@ class Scheduler:
                     else:
                         label, score = "none", 0.0
                     objects = confirmed
+                if self.renderer:
+                    try:
+                        rendered = await asyncio.wait_for(
+                            self.renderer(image, objects), MAX_AGE - elapsed
+                        )
+                    except (OSError, ValueError, RuntimeError) as exc:
+                        self.fail(exc)
+                        continue
+                    elapsed = self.clock() - start
+                    if generation != self.generation or elapsed > MAX_AGE:
+                        self.expired += 1
+                        continue
+                    self.preview = rendered
+                    for kind in LABELS:
+                        self.counts[kind] = sum(obj[0] == kind for obj in objects)
+                        self.totals[kind] += self.counts[kind]
                 self.online = True
                 self.completed += 1
                 self.failures = 0
@@ -394,6 +421,8 @@ class Scheduler:
                 self.inference_ms = round(inference_ms, 2)
                 self.notify((label, score, objects), self.arrivals(objects, start))
             finally:
+                image = None
+                rendered = None
                 self.frames.task_done()
 
     async def run(self):
@@ -402,6 +431,7 @@ class Scheduler:
                 tasks.create_task(self.produce())
                 tasks.create_task(self.consume())
         finally:
+            self.preview = None
             self.online = False
             self.burst_remaining = 0
             if not self.frames.empty():

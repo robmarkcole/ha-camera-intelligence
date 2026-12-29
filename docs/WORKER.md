@@ -1,6 +1,6 @@
 # Persistent pairing in the development lab
 
-Dev Core owns sampling, zones and event policy. The ARM64 container owns model loading and inference. Each request sends one generated JPEG over certificate-pinned HTTPS. The worker accepts only two exact synthetic 720p fixtures from pinned Core. Other encoders may produce different bytes and fail closed. The service never fetches a camera URL. No images are written by the worker.
+Dev Core owns sampling, zones and event policy. The ARM64 container owns model loading and inference. By default each inference request sends one generated JPEG over certificate-pinned HTTPS. The worker accepts only two exact synthetic 720p fixtures from pinned Core. Other encoders may produce different bytes and fail closed. The service never fetches a camera URL. No images are written by the worker.
 
 ## Build locally
 
@@ -48,6 +48,23 @@ address on TCP 8443 and closes connections from other sources before TLS.
 The TCP port is still reachable. Use a dedicated trusted lab network
 and restrict access at the firewall. Never forward this port to the internet.
 Hosts sharing a source address also share the source check.
+
+## Evaluation mode
+
+Append `--evaluation` to the install command for a dedicated evaluation
+worker. Use a fresh pairing to advertise this capability. A previous
+synthetic pairing cannot silently switch input formats. Rebuild the image
+with the matching installer before installing. The normal fixture endpoint
+continues to enforce its JPEG allowlist.
+
+After [explicit consent in Core](INTEGRATION.md#camera-evaluation), Core
+decodes a JPEG of at most 8 MiB, 12 megapixels and 8192 pixels per side.
+It sends only tightly packed RGB bytes over pinned HTTPS to `/evaluate`.
+The endpoint requires pairing and exactly three bytes per pixel at 384
+square for Nano or 448 square for Small. A paired client can submit any
+pixels of the selected size. The worker cannot verify camera identity or
+masking. Protect the grant and opt in only for an isolated evaluation.
+Keep the default installation for generated fixture tests.
 
 ## Lifecycle
 

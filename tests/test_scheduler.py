@@ -66,6 +66,49 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
         self.runtime.offer(self.now, value)
         await asyncio.wait_for(self.runtime.frames.join(), 1)
 
+    async def test_preview_uses_matching_frame_and_confirmed_objects_only(self):
+        frame = ("vehicle", 0.9, 20, [
+            ("vehicle", 0.9, (0.1, 0.1, 0.5, 0.9)),
+            ("person", 0.3, (0.5, 0.1, 0.8, 0.7)),
+        ])
+        rendered = []
+
+        async def draw(image, objects):
+            rendered.append((image, objects))
+            return b"preview"
+
+        self.runtime.renderer = draw
+        await self.process(frame)
+        self.assertIs(rendered[0][0], frame)
+        self.assertEqual(rendered[0][1], frame[3][:1])
+        self.assertEqual(self.runtime.preview, b"preview")
+        first = self.runtime.diagnostics()
+        self.now += 1
+        await self.process(frame)
+        self.assertEqual(rendered[1][1], frame[3])
+        self.assertEqual(first["counts"], {"person": 0, "vehicle": 1})
+        self.assertEqual(first["total_boxes"], first["counts"])
+        self.assertEqual(self.runtime.totals, {"person": 1, "vehicle": 2})
+        await self.process(OSError())
+        self.assertIsNone(self.runtime.preview)
+        self.assertFalse(self.runtime.online)
+
+    async def test_render_failure_and_stale_results_never_publish(self):
+        async def draw(image, objects):
+            if image == "person":
+                raise ValueError()
+            self.now += policy.MAX_AGE + 1
+            return b"late"
+
+        self.runtime.renderer = draw
+        await self.process("person")
+        await self.process("vehicle")
+        self.assertEqual(self.runtime.errors, 1)
+        self.assertEqual(self.runtime.expired, 1)
+        self.assertEqual(self.runtime.completed, 0)
+        self.assertIsNone(self.runtime.preview)
+        self.assertFalse(any(self.runtime.totals.values()))
+
     async def test_zone_entry_occlusion_exit_and_cooldown(self):
         self.runtime.zone = "center"
         outside = ("person", 0.95, 30, [("person", 0.95, (0, 0, 0.4, 1))])

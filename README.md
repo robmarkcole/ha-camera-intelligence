@@ -41,6 +41,11 @@ Choose **Settings → Devices & services → Add integration → Camera Intellig
 Select a generated street or footpath camera. Standalone installations use
 scripted detections. Real RF-DETR choices require the isolated lab worker.
 
+For a separate opt-in test, the [evaluation workflow](docs/INTEGRATION.md#camera-evaluation)
+adds a second camera displaying the latest snapshot with person and vehicle
+boxes. It requires both worker opt-in and explicit consent in dev HA. Use
+generated inputs for repository tests.
+
 ## Exercise the native integration
 
 The [integration lab](docs/INTEGRATION.md) runs the actual HA config and options flows, camera API, event and sensor platforms, and bounded scheduler. Start with the scripted lab after pulling the pinned image.

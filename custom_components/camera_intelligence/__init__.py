@@ -1,4 +1,4 @@
-"""Native Home Assistant adapter for synthetic development sessions."""
+"""Native Home Assistant adapter for generated and opt-in camera samples."""
 
 import asyncio
 from contextlib import suppress
@@ -6,12 +6,18 @@ from contextlib import suppress
 from homeassistant.components import camera as ha_camera
 from homeassistant.const import Platform, STATE_ON
 from homeassistant.core import callback
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event
 
 from .pairing import detect
-from .camera import DemoCamera, render
+from .camera import (
+    DemoCamera,
+    DetectionCamera,
+    render,
+    prepare_snapshot,
+    annotate,
+    unavailable,
+)
 from .const import DETECTION, LAB, MOTION, OBSERVATION, SIGNAL, available
 from .scheduler import LABELS, ZONES, Scheduler, in_zone
 
@@ -24,21 +30,39 @@ async def async_setup_entry(hass, entry):
     remote = entry.data.get("worker")
     if lab is not None and remote is not None:
         return False
+    evaluation = bool(remote and remote.get("evaluation") is True)
     cameras, models = available(lab, remote)
     source = entry.options.get("camera", entry.data.get("camera"))
     model = entry.options.get("model", "nano")
     if (
-        source not in cameras
+        (not evaluation and source not in cameras)
+        or (
+            evaluation
+            and (
+                not isinstance(source, str)
+                or not source.startswith("camera" + ".")
+                or zone != "full"
+                or entry.options.get("adaptive", "off") != "off"
+            )
+        )
         or model not in models
-        or (lab is None and entry.options.get("motion") != "off")
+        or (lab is None and entry.options.get("motion", "off") != "off")
         or zone not in ZONES
         or entry.options.get("baseline") not in ("1", "2")
         or entry.options.get("adaptive", "off") not in ("off", "3")
-        or entry.options.get("motion") not in ("off", "2", "4")
+        or entry.options.get("motion", "off") not in ("off", "2", "4")
     ):
         return False
 
-    if lab is None:
+    async def draw(frame, objects):
+        return await hass.async_add_executor_job(annotate, frame[0], objects)
+
+    if evaluation:
+        entity = None
+
+        async def infer(frame):
+            return await detect(remote, model, frame[1])
+    elif lab is None:
         frames = await hass.async_add_executor_job(render, source)
         entity = DemoCamera(source, frames)
         if remote:
@@ -55,16 +79,33 @@ async def async_setup_entry(hass, entry):
 
     async def capture():
         try:
+            if evaluation:
+                if entry.options.get("consent") is not True:
+                    raise ValueError("Paused")
+                selected = ha_camera.get_camera_from_entity_id(hass, source)
+                if (
+                    isinstance(selected, (DetectionCamera, DemoCamera))
+                    or not selected.available
+                ):
+                    raise ValueError("Invalid camera")
+                snapshot = await ha_camera.async_get_image(hass, source)
+                if ha_camera.get_camera_from_entity_id(hass, source) is not selected:
+                    raise ValueError("Camera changed")
+                return await hass.async_add_executor_job(
+                    prepare_snapshot, snapshot.content, model
+                )
             key = entity.entity_id if lab is None else source
             if not key or ha_camera.get_camera_from_entity_id(hass, key) is not entity:
                 raise ValueError("Unpaired input")
             return (await ha_camera.async_get_image(hass, key)).content
-        except HomeAssistantError as exc:
-            raise RuntimeError("Synthetic source unavailable") from exc
+        except TimeoutError:
+            raise
+        except Exception:
+            raise RuntimeError("Source unavailable") from None
 
     @callback
     def publish(result, arrivals):
-        if result is None:
+        if evaluation or result is None:
             async_dispatcher_send(hass, SIGNAL, None)
             return
         label, score, detections = result
@@ -105,7 +146,7 @@ async def async_setup_entry(hass, entry):
             hass.bus.async_fire(DETECTION, payload)
             async_dispatcher_send(hass, SIGNAL, payload)
 
-    motion = entry.options["motion"]
+    motion = entry.options.get("motion", "off")
     runtime = Scheduler(
         capture,
         infer,
@@ -113,11 +154,20 @@ async def async_setup_entry(hass, entry):
         int(entry.options["baseline"]),
         0 if motion == "off" else int(motion),
         zone=zone,
+        renderer=draw if evaluation else None,
         adaptive=entry.options.get("adaptive") == "3",
     )
     runtime.demo_camera = entity if lab is None else None
+    if evaluation:
+        runtime.demo_camera = DetectionCamera(
+            runtime, await hass.async_add_executor_job(unavailable)
+        )
+    runtime.platforms = PLATFORMS[:-1] if evaluation else PLATFORMS
+    runtime.task = None
     entry.runtime_data = runtime
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(entry, runtime.platforms)
+    if evaluation and entry.options.get("consent") is not True:
+        return True
 
     @callback
     def update_motion(event=None):
@@ -129,15 +179,19 @@ async def async_setup_entry(hass, entry):
         )
         update_motion()
     runtime.task = entry.async_create_background_task(
-        hass, runtime.run(), "synthetic sampling"
+        hass, runtime.run(), "camera sampling"
     )
     return True
 
 
 async def async_unload_entry(hass, entry):
-    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+    if not await hass.config_entries.async_unload_platforms(
+        entry, entry.runtime_data.platforms
+    ):
         return False
     task = entry.runtime_data.task
+    if task is None:
+        return True
     task.cancel()
     with suppress(asyncio.CancelledError):
         await task

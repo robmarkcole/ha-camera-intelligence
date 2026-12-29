@@ -1,4 +1,4 @@
-"""Single-client, generated-only development worker."""
+"""Single-client HTTPS worker with explicit pixel evaluation opt-in."""
 
 import hashlib
 import ipaddress
@@ -16,6 +16,17 @@ from dev import nano, worker
 
 STATE = Path("/state")
 MODES = {"nano": "int8", "small": "small"}
+
+
+SIDES = {"nano": 384, "small": 448}
+
+
+def allowed_pixels(name, size, enabled):
+    return enabled is True and name in SIDES and size == 3 * SIDES[name] ** 2
+
+
+def evaluation_enabled():
+    return os.environ.get("WORKER_EVALUATION") == "1"
 
 
 def digest(value):
@@ -81,8 +92,13 @@ class Engine:
             raise ValueError("Invalid artifact")
         return nano.verify(path.read_bytes(), nano.MODELS[mode][1])
 
-    def run(self, name, image):
-        if name not in self.models or worker.identify(image) not in (2, 3):
+    def run(self, name, image, pixels=False):
+        valid = (
+            allowed_pixels(name, len(image), evaluation_enabled())
+            if pixels
+            else worker.identify(image) in (2, 3)
+        )
+        if name not in self.models or not valid:
             raise ValueError("Unsupported input")
         if self.active != name:
             import numpy as np
@@ -97,7 +113,7 @@ class Engine:
                 mode, model, ort, np, Image, True, None
             )
             self.active = name
-        kind, score, stages, boxes = self.detect(image, localized=True)
+        kind, score, stages, boxes = self.detect(image, localized=True, pixels=pixels)
         return {
             "model": name,
             "label": (*worker.LABELS, "none")[kind],
@@ -130,7 +146,10 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(404)
 
     def do_POST(self):
-        if self.path not in ("/pair", "/detect"):
+        pixels = self.path == "/evaluate"
+        if self.path not in ("/pair", "/detect", "/evaluate") or (
+            pixels and not evaluation_enabled()
+        ):
             return self.reply(404)
         pairing = self.path == "/pair"
         if not pairing and not authorized(STATE, self.headers.get("Authorization", "")):
@@ -144,7 +163,13 @@ class Handler(BaseHTTPRequestHandler):
         ):
             return self.reply(400)
         size = int(lengths[0])
-        if not 0 < size <= (128 if pairing else worker.MAX_BYTES):
+        model = self.headers.get("X-Model")
+        if pixels:
+            if model not in self.server.engine.models or not allowed_pixels(
+                model, size, evaluation_enabled()
+            ):
+                return self.reply(413)
+        elif not 0 < size <= (128 if pairing else worker.MAX_BYTES):
             return self.reply(413)
         data = self.rfile.read(size)
         if len(data) != size:
@@ -153,11 +178,20 @@ class Handler(BaseHTTPRequestHandler):
             key = exchange(STATE, data.decode("ascii", errors="replace"))
             if key is None:
                 return self.reply(403)
-            return self.reply(200, {"key": key, "models": self.server.engine.models})
-        if self.headers.get_content_type() != "image/jpeg":
+            return self.reply(
+                200,
+                {
+                    "key": key,
+                    "models": self.server.engine.models,
+                    "evaluation": evaluation_enabled(),
+                },
+            )
+        if self.headers.get_content_type() != (
+            "application/octet-stream" if pixels else "image/jpeg"
+        ):
             return self.reply(415)
         try:
-            result = self.server.engine.run(self.headers.get("X-Model"), data)
+            result = self.server.engine.run(model, data, pixels=pixels)
         except ValueError:
             return self.reply(422)
         except Exception:

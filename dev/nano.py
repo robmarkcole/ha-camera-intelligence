@@ -272,12 +272,17 @@ def build_detector(mode, model, ort, np, Image, temporal, regions):
                     predictions.append((kind, score, target_box(boxes[0, index])))
         return label, confidence, predictions, prepared - start, inferred - prepared
 
-    def detect(frame, localized=False):
+    def detect(frame, localized=False, *, pixels=False):
         start = perf_counter_ns()
-        with Image.open(io.BytesIO(frame)) as image:
-            if image.format != "JPEG" or image.size != FRAME:
-                raise ValueError("Expected generated 720p JPEG")
-            rgb = image.convert("RGB")
+        if pixels:
+            if regions is not None or len(frame) != side * side * 3:
+                raise ValueError("Invalid RGB frame")
+            rgb = Image.frombytes("RGB", (side, side), frame)
+        else:
+            with Image.open(io.BytesIO(frame)) as image:
+                if image.format != "JPEG" or image.size != FRAME:
+                    raise ValueError("Expected generated 720p JPEG")
+                rgb = image.convert("RGB")
         decoded = perf_counter_ns()
         floor = PROPOSAL if regions is not None else threshold
         label, score, proposals, prep, inference = predict(rgb, localized, floor)

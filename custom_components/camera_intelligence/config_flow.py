@@ -4,6 +4,8 @@ import probatio
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
     SelectSelector,
     SelectSelectorConfig,
     TextSelector,
@@ -12,7 +14,7 @@ from homeassistant.helpers.selector import (
 )
 from .pairing import pair
 
-from .const import DOMAIN, LAB, available
+from .const import DOMAIN, LAB, MODELS, available
 from .scheduler import ZONES
 
 
@@ -46,8 +48,31 @@ def settings(lab, defaults, remote=None):
     }
 
 
+def evaluation_settings(remote, defaults):
+    models = {m: MODELS[m] for m in remote["models"]}
+    return probatio.Schema(
+        {
+            probatio.Required(
+                "camera",
+                **({"default": defaults["camera"]} if "camera" in defaults else {}),
+            ): EntitySelector(EntitySelectorConfig(domain="camera")),
+            probatio.Required(
+                "model",
+                default=defaults.get("model", "small" if "small" in models else "nano"),
+            ): choices(models),
+            probatio.Required(
+                "baseline", default=defaults.get("baseline", "1")
+            ): choices(["1", "2"]),
+            probatio.Required("consent", default=False): bool,
+        }
+    )
+
+
 class Options(config_entries.OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
+        remote = self.config_entry.data.get("worker")
+        if remote and remote.get("evaluation"):
+            return await self.async_step_evaluation(user_input)
         lab = self.hass.data.get(LAB)
         if user_input is not None:
             return self.async_create_entry(data=user_input)
@@ -57,6 +82,16 @@ class Options(config_entries.OptionsFlowWithReload):
                 settings(
                     lab, self.config_entry.options, self.config_entry.data.get("worker")
                 )
+            ),
+        )
+
+    async def async_step_evaluation(self, user_input=None):
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        return self.async_show_form(
+            step_id="evaluation",
+            data_schema=evaluation_settings(
+                self.config_entry.data["worker"], self.config_entry.options
             ),
         )
 
@@ -95,6 +130,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except (RuntimeError, ValueError):
                 errors["base"] = "pair_failed"
             else:
+                if self.worker.get("evaluation"):
+                    return await self.async_step_evaluation()
                 return await self.async_step_worker()
         return self.async_show_form(
             step_id="pair",
@@ -107,6 +144,17 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     ),
                 }
             ),
+        )
+
+    async def async_step_evaluation(self, user_input=None):
+        if user_input is not None:
+            return self.async_create_entry(
+                title="Camera evaluation",
+                data={"worker": self.worker},
+                options=user_input,
+            )
+        return self.async_show_form(
+            step_id="evaluation", data_schema=evaluation_settings(self.worker, {})
         )
 
     async def async_step_worker(self, user_input=None):

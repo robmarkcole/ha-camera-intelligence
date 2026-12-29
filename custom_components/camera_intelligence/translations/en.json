@@ -12,7 +12,7 @@
           "baseline": "Baseline samples per second",
           "adaptive": "Samples per second after an uncertain detection",
           "motion": "Samples per second during motion",
-          "connect_worker": "Pair an HTTPS worker instead of using the demo settings above"
+          "connect_worker": "Pair an HTTPS worker for evaluation or synthetic testing (overrides demo settings)"
         }
       },
       "worker": {
@@ -33,6 +33,16 @@
         "data": {
           "address": "Worker address (optional port)",
           "invitation": "One-time invitation"
+        }
+      },
+      "evaluation": {
+        "title": "Camera evaluation",
+        "description": "Choose one approved, masked camera. Check below to send resized snapshots over HTTPS to the paired worker and display the latest image with detections in HA. No recording or alerts. Access follows HA camera permissions. Consent persists across restarts. Submit unchecked to pause.",
+        "data": {
+          "camera": "Source camera",
+          "model": "Detection model",
+          "baseline": "Snapshots per second",
+          "consent": "Enable evaluation for this camera and show annotated images"
         }
       }
     },
@@ -56,6 +66,16 @@
           "motion": "Samples per second during motion"
         },
         "description": "Choose a generated camera and an available model. Scripted detections simulate arrivals without running a model. RF-DETR requires a paired lab worker."
+      },
+      "evaluation": {
+        "title": "Camera evaluation",
+        "description": "Choose one approved, masked camera. Check below to send resized snapshots over HTTPS to the paired worker and display the latest image with detections in HA. No recording or alerts. Access follows HA camera permissions. Consent persists across restarts. Submit unchecked to pause.",
+        "data": {
+          "camera": "Source camera",
+          "model": "Detection model",
+          "baseline": "Snapshots per second",
+          "consent": "Enable evaluation for this camera and show annotated images"
+        }
       }
     }
   }

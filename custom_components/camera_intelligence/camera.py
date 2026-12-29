@@ -77,3 +77,72 @@ class DemoCamera(Camera):
 async def async_setup_entry(hass, entry, async_add_entities):
     if entry.runtime_data.demo_camera is not None:
         async_add_entities([entry.runtime_data.demo_camera])
+
+
+def prepare_snapshot(data, model):
+    if not data or len(data) > 8 * 1024 * 1024:
+        raise ValueError("Invalid snapshot size")
+    side = {"nano": 384, "small": 448}[model]
+    with Image.open(io.BytesIO(data), formats=("JPEG",)) as frame:
+        if frame.width * frame.height > 12_000_000 or max(frame.size) > 8192:
+            raise ValueError("Oversized snapshot")
+        rgb = frame.convert("RGB")
+    return rgb, rgb.resize((side, side), Image.Resampling.BILINEAR).tobytes()
+
+
+def annotate(frame, objects):
+    image = frame.copy()
+    image.thumbnail((1280, 720))
+    draw = ImageDraw.Draw(image)
+    w, h = image.size
+    size = max(12, min(w, h) // 45)
+    for kind, score, (left, top, right, bottom) in objects:
+        color = "#ffbf47" if kind == "person" else "#3be4ff"
+        box = (
+            int(left * (w - 1)),
+            int(top * (h - 1)),
+            int(right * (w - 1)),
+            int(bottom * (h - 1)),
+        )
+        draw.rectangle(box, outline=color, width=3)
+        label = f"{kind.title()} {score:.0%}"
+        _, _, width, height = draw.textbbox((0, 0), label, font_size=size)
+        x = max(0, min(box[0], w - width - 10))
+        y = max(0, min(box[1] - height - 8, h - height - 8))
+        draw.rectangle((x, y, x + width + 8, y + height + 6), fill=color)
+        draw.text((x + 4, y + 1), label, font_size=size, fill="#071320")
+    with io.BytesIO() as out:
+        image.save(out, "JPEG", quality=88)
+        return out.getvalue()
+
+
+class DetectionCamera(Camera):
+    _attr_name = "Camera intelligence detections"
+    _attr_unique_id = f"{DOMAIN}_annotated"
+
+    def __init__(self, runtime, blank):
+        super().__init__()
+        self.runtime = runtime
+        self.blank = blank
+
+    async def async_camera_image(self, width=None, height=None):
+        runtime = self.runtime
+        if (
+            runtime.online
+            and runtime.last_started is not None
+            and runtime.clock() - runtime.last_started < 4
+        ):
+            return runtime.preview or self.blank
+        return self.blank
+
+
+def unavailable():
+    image = Image.new("RGB", (640, 360), "#101920")
+    ImageDraw.Draw(image).text(
+        (320, 180),
+        "Waiting for a current detection frame",
+        fill="white",
+        font_size=20,
+        anchor="mm",
+    )
+    return annotate(image, [])

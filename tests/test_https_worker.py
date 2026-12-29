@@ -80,3 +80,39 @@ class WorkerTests(unittest.TestCase):
                 server.get_request()
         connection.close.assert_called_once()
         server.context.wrap_socket.assert_not_called()
+
+    def test_evaluation_rejects_before_reading_body(self):
+        from unittest.mock import Mock
+
+        handler = object.__new__(service.Handler)
+        handler.path = "/evaluate"
+        handler.server = Mock()
+        handler.server.engine.models = ["small"]
+        handler.headers = Mock()
+        handler.headers.get.return_value = "small"
+        handler.headers.get_all.return_value = ["1"]
+        handler.headers.__contains__ = Mock(return_value=False)
+        handler.rfile = Mock()
+        handler.reply = Mock()
+        for enabled, authorized, status in (
+            (False, True, 404),
+            (True, False, 401),
+            (True, True, 413),
+        ):
+            with (
+                patch.object(service, "evaluation_enabled", return_value=enabled),
+                patch.object(service, "authorized", return_value=authorized),
+            ):
+                handler.do_POST()
+            handler.reply.assert_called_with(status)
+        handler.rfile.read.assert_not_called()
+        handler.server.engine.run.assert_not_called()
+
+    def test_evaluation_requires_opt_in_and_exact_rgb_length(self):
+        for name, side in (("small", 448), ("nano", 384)):
+            size = side * side * 3
+            self.assertFalse(service.allowed_pixels(name, size, False))
+            self.assertFalse(service.allowed_pixels(name, size - 1, True))
+            self.assertFalse(service.allowed_pixels(name, size + 1, True))
+            self.assertTrue(service.allowed_pixels(name, size, True))
+        self.assertFalse(service.allowed_pixels("other", 0, True))
