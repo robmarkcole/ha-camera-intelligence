@@ -1,10 +1,12 @@
-"""Generated cameras for a standalone development install."""
+"""Generated sources and optional paired evaluation preview."""
 
 import io
 import random
 from time import monotonic
 
-from homeassistant.components.camera import Camera
+from homeassistant.components.camera import Camera, get_camera_from_entity_id
+from homeassistant.helpers import entity_registry as registry
+from homeassistant.exceptions import HomeAssistantError
 from PIL import Image, ImageDraw
 
 from .const import DEMO_CAMERAS, REMOTE_CAMERAS, DOMAIN
@@ -79,6 +81,27 @@ async def async_setup_entry(hass, entry, async_add_entities):
         async_add_entities([entry.runtime_data.demo_camera])
 
 
+def source_id(hass, source):
+    """The registry record survives restarts but changes on replacement."""
+    record = registry.async_get(hass).async_get(source)
+    if not record or record.domain != "camera" or record.platform == DOMAIN:
+        return None
+    return record.id
+
+
+def checked_camera(hass, options):
+    source = options["camera"]
+    if not options.get("source_id") or source_id(hass, source) != options["source_id"]:
+        raise ValueError("Select the camera again")
+    try:
+        selected = get_camera_from_entity_id(hass, source)
+    except HomeAssistantError:
+        raise ValueError("Camera unavailable") from None
+    if isinstance(selected, (DetectionCamera, DemoCamera)) or not selected.available:
+        raise ValueError("Camera unavailable")
+    return selected
+
+
 def prepare_snapshot(data, model):
     if not data or len(data) > 8 * 1024 * 1024:
         raise ValueError("Invalid snapshot size")
@@ -120,15 +143,17 @@ class DetectionCamera(Camera):
     _attr_name = "Camera intelligence detections"
     _attr_unique_id = f"{DOMAIN}_annotated"
 
-    def __init__(self, runtime, blank):
+    def __init__(self, runtime, blank, authorized):
         super().__init__()
         self.runtime = runtime
         self.blank = blank
+        self.authorized = authorized
 
     async def async_camera_image(self, width=None, height=None):
         runtime = self.runtime
         if (
             runtime.online
+            and self.authorized()
             and runtime.last_started is not None
             and runtime.clock() - runtime.last_started < 4
         ):

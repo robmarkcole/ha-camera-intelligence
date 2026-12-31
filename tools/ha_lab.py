@@ -60,6 +60,9 @@ def core_command(
     package = base64.b64encode(package_component.archive()).decode()
     source += "import base64, io, zipfile\n"
     source += f"with zipfile.ZipFile(io.BytesIO(base64.b64decode({package!r}))) as z: z.extractall('/config')\n"
+    if scripted:
+        metadata = (pi_bench.DEV.parent / "hacs.json").read_text()
+        source += f"MARKETPLACE = {metadata!r}\n"
     source += f"MODEL = {model!r}\n"
     # Keep each argument below the Linux per-string limit as allowlists grow.
     wire = files.pop("/tmp/scene_wire.py").read_text()

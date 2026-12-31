@@ -16,6 +16,14 @@ The local ARM64 build uses the official Python image pinned to `python:3.13-slim
 | `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` | [MIT](https://github.com/actions/checkout/blob/3d3c42e5aac5ba805825da76410c181273ba90b1/LICENSE). Read-only checkout in CI only. |
 | `ghcr.io/home-assistant/home-assistant@sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d` | [Core 2026.12.2](https://github.com/home-assistant/core/blob/2026.12.2/LICENSE.md) under Apache-2.0. Unmodified upstream development environment only. Use its bundled [Pillow 13.0.0](https://github.com/python-pillow/Pillow/blob/13.0.0/LICENSE) (MIT-CMU per image metadata) for synthetic frames. No image distribution or blanket approval of bundled components. |
 
+## Marketplace pilot
+
+Version 0.5.0b1 targets installation by repository link. The offline lab
+uses the pinned Core image's Marketplace repository parser and integration
+manifest checks. The integration uses Core's entity registry and Recorder
+attribute exclusions. No publication workflow, additional runtime dependency,
+new worker protocol or additional model permission is included.
+
 ## Detection preview
 
 The optional [camera evaluation](INTEGRATION.md#camera-evaluation) reuses

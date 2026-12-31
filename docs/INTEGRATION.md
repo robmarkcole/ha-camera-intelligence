@@ -1,6 +1,6 @@
 # Native integration lab
 
-[Camera Intelligence](../custom_components/camera_intelligence) is a Home Assistant custom integration for **disposable development Core only**. Standalone installs run a scripted demonstration. A paired development session enables verified model inference. Do not copy it into a household installation. There is no remote HA option, published port, direct camera access, model download or persistent host service.
+[Camera Intelligence](../custom_components/camera_intelligence) is a Home Assistant custom integration tested in **disposable development Core**. See the [prerelease guide](PILOT.md) for Marketplace installation. Standalone installs run a scripted demonstration. A paired development session enables verified model inference. Keep this manual test installation isolated. There is no remote HA option, published port, direct camera access, model download or persistent host service.
 
 ## Manual installation
 
@@ -34,12 +34,12 @@ preview. Household deployment and real-world accuracy remain unvalidated.
 2. Choose the source camera, model and rate. Small defaults to one sample per
    second when available. Submitting without checking consent keeps processing
    paused. Check the box and submit to start. Consent persists across restarts.
-3. Add **Camera intelligence detections** to a separate picture entity card
+3. Separately enable the preview if access is appropriate. Add **Camera intelligence detections** to a separate picture entity card
    with live view. Keep the source card for comparison. The server returns
    the latest annotated snapshot, up to 1280 by 720, or a waiting image on
    failure or after four seconds without a fresh result. Client refresh and
    buffering can vary. Cyan indicates vehicles and amber indicates people.
-4. Open **Configure** and submit with consent unchecked to pause and clear
+4. Open **Configure** and submit with both options unchecked to pause and clear
    the preview. Every options submission requires fresh consent to run.
    Pause before changing the source behind an existing entity ID. Revoke
    the worker grant separately when retiring the test.

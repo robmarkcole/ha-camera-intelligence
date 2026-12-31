@@ -1,4 +1,4 @@
-"""Configure only generated sources and available development workers."""
+"""Set up the pilot worker or a generated demonstration."""
 
 import probatio
 from homeassistant import config_entries
@@ -12,6 +12,7 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
     TextSelectorType,
 )
+from .camera import source_id
 from .pairing import pair
 
 from .const import DOMAIN, LAB, MODELS, available
@@ -64,7 +65,31 @@ def evaluation_settings(remote, defaults):
                 "baseline", default=defaults.get("baseline", "1")
             ): choices(["1", "2"]),
             probatio.Required("consent", default=False): bool,
+            probatio.Required("preview", default=False): bool,
         }
+    )
+
+
+def evaluation_form(flow, remote, defaults, values, data=None):
+    errors = {}
+    if values is not None:
+        approved = values.get("consent") is True
+        identity = source_id(flow.hass, values["camera"]) if approved else None
+        if approved and identity is None:
+            errors["camera"] = "unregistered"
+        elif not approved and values.get("preview"):
+            errors["preview"] = "consent_required"
+        else:
+            options = {**values, "source_id": identity}
+            if data is None:
+                return flow.async_create_entry(data=options)
+            return flow.async_create_entry(
+                title="Camera evaluation", data=data, options=options
+            )
+    return flow.async_show_form(
+        step_id="evaluation",
+        data_schema=evaluation_settings(remote, values or defaults),
+        errors=errors,
     )
 
 
@@ -86,13 +111,11 @@ class Options(config_entries.OptionsFlowWithReload):
         )
 
     async def async_step_evaluation(self, user_input=None):
-        if user_input is not None:
-            return self.async_create_entry(data=user_input)
-        return self.async_show_form(
-            step_id="evaluation",
-            data_schema=evaluation_settings(
-                self.config_entry.data["worker"], self.config_entry.options
-            ),
+        return evaluation_form(
+            self,
+            self.config_entry.data["worker"],
+            self.config_entry.options,
+            user_input,
         )
 
 
@@ -147,14 +170,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_evaluation(self, user_input=None):
-        if user_input is not None:
-            return self.async_create_entry(
-                title="Camera evaluation",
-                data={"worker": self.worker},
-                options=user_input,
-            )
-        return self.async_show_form(
-            step_id="evaluation", data_schema=evaluation_settings(self.worker, {})
+        return evaluation_form(
+            self, self.worker, {}, user_input, {"worker": self.worker}
         )
 
     async def async_step_worker(self, user_input=None):

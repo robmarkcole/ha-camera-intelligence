@@ -2,7 +2,13 @@
 
 Local person and vehicle alerts for Home Assistant, with inference on a separate machine. Home Assistant will own cameras, credentials and automations. A paired worker will process selected snapshots and return observations.
 
-**Development lab only.** Run a scripted smoke test or real RF-DETR Nano or [Small 448 INT8](docs/SMALL.md) inference through a disposable Raspberry Pi 5 worker. See the [persistent HTTPS worker lab](docs/WORKER.md), [720p measurements and stage timings](docs/NANO_LAB.md) and [the model and dependency decision](docs/NANO_LICENSES.md). The native integration is restricted to disposable Core. The repository contains no weights or production service.
+**Marketplace pilot 0.5.0b1** · [Install and pair](docs/PILOT.md) after the
+maintainer publishes the prerelease. This custom integration requires HA
+Core 2026.12.2 or later and a separate worker for camera evaluation. It can
+display an annotated camera. It does not send alerts in evaluation mode.
+Only isolated development Core has been tested.
+
+**Generated development lab.** Run a scripted smoke test or real RF-DETR Nano or [Small 448 INT8](docs/SMALL.md) inference through a disposable Raspberry Pi 5 worker. See the [persistent HTTPS worker lab](docs/WORKER.md), [720p measurements and stage timings](docs/NANO_LAB.md) and [the model and dependency decision](docs/NANO_LICENSES.md). Use disposable Core for repository testing. The repository contains no weights or production service.
 
 For the [Docker installation and lifecycle commands](docs/WORKER.md#install-on-linux),
 use `tools/workerctl.py`. It can build the verified ARM64 image, install a
@@ -42,7 +48,7 @@ Select a generated street or footpath camera. Standalone installations use
 scripted detections. Real RF-DETR choices require the isolated lab worker.
 
 For a separate opt-in test, the [evaluation workflow](docs/INTEGRATION.md#camera-evaluation)
-adds a second camera displaying the latest snapshot with person and vehicle
+can add a second camera displaying the latest snapshot with person and vehicle
 boxes. It requires both worker opt-in and explicit consent in dev HA. Use
 generated inputs for repository tests.
 

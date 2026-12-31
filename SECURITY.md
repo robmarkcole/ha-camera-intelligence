@@ -2,6 +2,12 @@
 
 **Development Home Assistant only. Generated data only.** Keep personal information and secrets outside every checkout, fixture, conversation excerpt, branch, commit, report and build artifact. This applies even when ignored, blurred, hashed or believed harmless. Do not send private material to assistants.
 
+The public project owner and repository links are approved only in the
+integration manifest's code owners, documentation and issue tracker fields.
+The privacy check pins the exact set and rejects duplicate keys. This does
+not authorize account attribution elsewhere. The root Marketplace metadata
+is reviewed text. Repository testing stays isolated and synthetic.
+
 ## Prohibited inputs
 
 - Real photos, clips, audio, private datasets, derived crops, embeddings, labels, plates, faces, camera names and trained weights.

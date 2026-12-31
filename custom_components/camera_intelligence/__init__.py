@@ -13,6 +13,7 @@ from .pairing import detect
 from .camera import (
     DemoCamera,
     DetectionCamera,
+    checked_camera,
     render,
     prepare_snapshot,
     annotate,
@@ -31,6 +32,12 @@ async def async_setup_entry(hass, entry):
     if lab is not None and remote is not None:
         return False
     evaluation = bool(remote and remote.get("evaluation") is True)
+    enabled = (
+        evaluation
+        and entry.options.get("consent") is True
+        and bool(entry.options.get("source_id"))
+    )
+    preview = enabled and entry.options.get("preview") is True
     cameras, models = available(lab, remote)
     source = entry.options.get("camera", entry.data.get("camera"))
     model = entry.options.get("model", "nano")
@@ -54,13 +61,31 @@ async def async_setup_entry(hass, entry):
     ):
         return False
 
+    # A reload can replace entry.options while a capture is in flight.
+    approved = entry.options
+
+    def authorized():
+        if not enabled or entry.options != approved:
+            return False
+        try:
+            checked_camera(hass, approved)
+        except (ValueError, RuntimeError):
+            return False
+        return True
+
     async def draw(frame, objects):
+        if not authorized():
+            raise ValueError("Source changed")
+        if not preview:
+            return None
         return await hass.async_add_executor_job(annotate, frame[0], objects)
 
     if evaluation:
         entity = None
 
         async def infer(frame):
+            if not authorized():
+                raise ValueError("Source changed")
             return await detect(remote, model, frame[1])
     elif lab is None:
         frames = await hass.async_add_executor_job(render, source)
@@ -80,20 +105,16 @@ async def async_setup_entry(hass, entry):
     async def capture():
         try:
             if evaluation:
-                if entry.options.get("consent") is not True:
-                    raise ValueError("Paused")
-                selected = ha_camera.get_camera_from_entity_id(hass, source)
-                if (
-                    isinstance(selected, (DetectionCamera, DemoCamera))
-                    or not selected.available
-                ):
-                    raise ValueError("Invalid camera")
+                if not authorized():
+                    raise ValueError("Source changed")
+                selected = checked_camera(hass, approved)
                 snapshot = await ha_camera.async_get_image(hass, source)
-                if ha_camera.get_camera_from_entity_id(hass, source) is not selected:
+                if not authorized() or checked_camera(hass, approved) is not selected:
                     raise ValueError("Camera changed")
-                return await hass.async_add_executor_job(
+                original, pixels = await hass.async_add_executor_job(
                     prepare_snapshot, snapshot.content, model
                 )
+                return (original if preview else None), pixels
             key = entity.entity_id if lab is None else source
             if not key or ha_camera.get_camera_from_entity_id(hass, key) is not entity:
                 raise ValueError("Unpaired input")
@@ -158,15 +179,15 @@ async def async_setup_entry(hass, entry):
         adaptive=entry.options.get("adaptive") == "3",
     )
     runtime.demo_camera = entity if lab is None else None
-    if evaluation:
+    if preview:
         runtime.demo_camera = DetectionCamera(
-            runtime, await hass.async_add_executor_job(unavailable)
+            runtime, await hass.async_add_executor_job(unavailable), authorized
         )
     runtime.platforms = PLATFORMS[:-1] if evaluation else PLATFORMS
     runtime.task = None
     entry.runtime_data = runtime
     await hass.config_entries.async_forward_entry_setups(entry, runtime.platforms)
-    if evaluation and entry.options.get("consent") is not True:
+    if evaluation and not enabled:
         return True
 
     @callback

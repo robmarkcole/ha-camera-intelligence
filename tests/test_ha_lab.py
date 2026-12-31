@@ -12,6 +12,38 @@ from tools import ha_lab, package_component, pi_bench, privacy
 
 
 class LabBoundaryTests(unittest.TestCase):
+    def test_marketplace_contract(self):
+        path = b"custom_components/camera_intelligence/manifest.json"
+        privacy.check_path(b"hacs.json")
+        metadata = json.loads((privacy.ROOT / "hacs.json").read_bytes())
+        with ZipFile(io.BytesIO(package_component.archive())) as package:
+            raw = package.read(path.decode())
+        manifest = json.loads(raw)
+        self.assertEqual(metadata["name"], manifest["name"])
+        self.assertEqual(metadata["homeassistant"], "2026.12.2")
+        self.assertEqual(manifest["version"], "0.5.0b1")
+        self.assertEqual(
+            manifest["issue_tracker"], manifest["documentation"] + "/issues"
+        )
+        self.assertEqual(len(manifest["codeowners"]), 1)
+        for extra in (
+            b'"codeowners": [],',
+            b'"other": ' + json.dumps(manifest["documentation"]).encode() + b",",
+        ):
+            with self.assertRaises(privacy.Blocked):
+                privacy.scan(
+                    raw.replace(b"{", b"{" + extra, 1), privacy.check_path(path)
+                )
+        for field in ("codeowners", "documentation", "issue_tracker"):
+            value = manifest[field]
+            value = (value[0] if isinstance(value, list) else value).encode()
+            with self.assertRaises(privacy.Blocked):
+                privacy.scan(
+                    raw.replace(value, value + b"other"), privacy.check_path(path)
+                )
+            with self.assertRaises(privacy.Blocked):
+                privacy.scan(raw, "fixture")
+
     def test_archive_is_repeatable_and_self_contained(self):
         raw = package_component.archive()
         self.assertEqual(raw, package_component.archive())

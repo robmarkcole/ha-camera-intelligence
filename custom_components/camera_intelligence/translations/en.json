@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Camera and model",
-        "description": "Choose a generated camera and an available model. Scripted detections simulate arrivals without running a model. RF-DETR requires a paired lab worker.",
+        "description": "For your own camera, select Pair an HTTPS worker below. Choose the camera and model after pairing. Otherwise these settings start a synthetic demonstration.",
         "data": {
           "camera": "Synthetic camera",
           "model": "Detection model",
@@ -37,12 +37,13 @@
       },
       "evaluation": {
         "title": "Camera evaluation",
-        "description": "Choose one approved, masked camera. Check below to send resized snapshots over HTTPS to the paired worker and display the latest image with detections in HA. No recording or alerts. Access follows HA camera permissions. Consent persists across restarts. Submit unchecked to pause.",
+        "description": "Choose an approved, masked camera. Consent persists across restarts. Each submission needs fresh consent. Leave both boxes unchecked to pause. The preview has separate camera permissions. Restrict access before enabling it. HA can retain timing and availability history.",
         "data": {
           "camera": "Source camera",
           "model": "Detection model",
           "baseline": "Snapshots per second",
-          "consent": "Enable evaluation for this camera and show annotated images"
+          "consent": "Send resized images to the paired worker over HTTPS",
+          "preview": "Expose annotated images as a separate camera"
         }
       }
     },
@@ -50,7 +51,9 @@
       "already_configured": "This lab is already configured."
     },
     "error": {
-      "pair_failed": "Check the worker address and invitation. Generate a new invitation if it has expired."
+      "pair_failed": "Check the worker address and invitation. Generate a new invitation if it has expired.",
+      "unregistered": "Select a registered source camera other than this integration\u2019s preview.",
+      "consent_required": "Enable processing first or clear the preview option."
     }
   },
   "options": {
@@ -69,14 +72,19 @@
       },
       "evaluation": {
         "title": "Camera evaluation",
-        "description": "Choose one approved, masked camera. Check below to send resized snapshots over HTTPS to the paired worker and display the latest image with detections in HA. No recording or alerts. Access follows HA camera permissions. Consent persists across restarts. Submit unchecked to pause.",
+        "description": "Choose an approved, masked camera. Consent persists across restarts. Each submission needs fresh consent. Leave both boxes unchecked to pause. The preview has separate camera permissions. Restrict access before enabling it. HA can retain timing and availability history.",
         "data": {
           "camera": "Source camera",
           "model": "Detection model",
           "baseline": "Snapshots per second",
-          "consent": "Enable evaluation for this camera and show annotated images"
+          "consent": "Send resized images to the paired worker over HTTPS",
+          "preview": "Expose annotated images as a separate camera"
         }
       }
+    },
+    "error": {
+      "unregistered": "Select a registered source camera other than this integration\u2019s preview.",
+      "consent_required": "Enable processing first or clear the preview option."
     }
   }
 }

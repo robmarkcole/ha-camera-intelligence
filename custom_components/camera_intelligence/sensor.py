@@ -11,6 +11,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 class Latency(LabEntity, SensorEntity):
+    _unrecorded_attributes = frozenset({"counts", "total_boxes"})
     _attr_name = "Camera intelligence latency"
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.MILLISECONDS

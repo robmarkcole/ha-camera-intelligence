@@ -287,6 +287,7 @@ class Scheduler:
 
     def fail(self, error=None):
         self.preview = None
+        self.counts = dict.fromkeys(LABELS, 0)
         if isinstance(error, TimeoutError):
             self.timeouts += 1
         self.online = False
@@ -332,6 +333,7 @@ class Scheduler:
             else:
                 if generation == self.generation:
                     self.offer(start, image)
+                image = None
 
     def arrivals(self, objects, start):
         """Advance only on valid samples. Keep the original full-frame policy."""
