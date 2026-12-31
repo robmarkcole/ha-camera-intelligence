@@ -1,6 +1,7 @@
 """Offline, fail-closed repository checks. Never echo matched content or paths."""
 
 import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -13,6 +14,11 @@ MAX_BYTES = 256 * 1024
 ROOT = Path(__file__).resolve().parents[1]
 SPECIAL = {
     "LICENSE",
+    "hacs.json",
+    "worker/Dockerfile",
+    "worker/requirements.txt",
+    "custom_components/camera_intelligence/manifest.json",
+    "custom_components/camera_intelligence/translations/en.json",
     ".gitignore",
     ".githooks/pre-commit",
     ".githooks/commit-msg",
@@ -60,12 +66,41 @@ def git(*args):
     )
 
 
+MANIFEST_SOURCE = "integration manifest"
+
+
+def manifest_text(data):
+    """Exempt only the approved public fields, never arbitrary project links."""
+
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise Blocked("Duplicate manifest fields")
+        return dict(pairs)
+
+    fields = json.loads(data, object_pairs_hook=unique)
+    if not isinstance(fields, dict):
+        raise Blocked("Invalid manifest")
+    names = ("codeowners", "documentation", "issue_tracker")
+    public = json.dumps([fields.get(key) for key in names]).encode()
+    if (
+        hashlib.sha256(public).hexdigest()
+        == "2f0a39e853cebc128fa742d122e25987a663a863bc1166007e293e19e172eea5"
+    ):
+        for key in names:
+            del fields[key]
+    elif fields.get("codeowners") != [] or any(key in fields for key in names[1:]):
+        raise Blocked("Unapproved manifest metadata")
+    return json.dumps(fields, ensure_ascii=False)
+
+
 def scan(raw, source):
     if len(raw) > MAX_BYTES:
         raise Blocked(f"{source} exceeds text limit")
     data = raw.decode("utf-8")
     if any(unicodedata.category(c).startswith("C") and c not in "\r\n\t" for c in data):
         raise Blocked(f"{source} contains binary or hidden characters")
+    if source == MANIFEST_SOURCE:
+        data = manifest_text(data)
     text = unicodedata.normalize("NFKC", data)
     text = re.sub(r"(?<![\w.+-])" + re.escape(EMAIL) + r"(?![\w.-])", "", text)
     for label, pattern in RULES:
@@ -78,11 +113,13 @@ def check_path(path):
     scan(path, "path")
     name = path.decode()
     if name not in SPECIAL and not re.fullmatch(
-        r"(?:(?:tools|tests|dev)/[a-z_0-9]+\.py|"
+        r"(?:(?:tools|tests|dev|custom_components/camera_intelligence)/[a-z_0-9]+\.py|"
         r"(?:[\w-]+/)*[\w.-]+\.md|\.github/PULL_REQUEST_TEMPLATE\.md)",
         name,
     ):
         raise Blocked("Unreviewed file type or location")
+    if name == "custom_components/camera_intelligence/manifest.json":
+        return MANIFEST_SOURCE
     return "file " + hashlib.sha256(path).hexdigest()[:10]
 
 

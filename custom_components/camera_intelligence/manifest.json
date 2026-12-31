@@ -1,0 +1,18 @@
+{
+  "domain": "camera_intelligence",
+  "name": "Camera Intelligence",
+  "codeowners": [
+    "@robmarkcole"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "camera"
+  ],
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.5.0b1",
+  "documentation": "https://github.com/robmarkcole/ha-camera-intelligence",
+  "issue_tracker": "https://github.com/robmarkcole/ha-camera-intelligence/issues"
+}

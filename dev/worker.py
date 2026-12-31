@@ -26,14 +26,14 @@ NANO_REPLY = struct.Struct("!IBBQQI5Qf")
 STAGES = ("verify", "decode", "preprocess", "inference", "postprocess")
 
 
-def nano_response(packet, sequence, expected):
+def nano_response(packet, sequence, expected, *, scenes=False, scene_count=64):
     returned, fixture, label, service, cpu, rss, *timings, score = NANO_REPLY.unpack(
         packet
     )
     if (
         returned != sequence
         or fixture != expected
-        or fixture not in (2, 3)
+        or fixture not in (range(scene_count) if scenes else (2, 3))
         or label > 2
         or not math.isfinite(score)
         or not 0 <= score <= 1
@@ -49,6 +49,40 @@ def nano_response(packet, sequence, expected):
         dict(zip(STAGES, timings)),
         score,
     )
+
+
+def object_response(packet, sequence, expected, wire, *, scenes=False, held_out=False):
+    """Validate the full frame before forwarding or publishing any detections."""
+    if held_out and not scenes:
+        raise ValueError("Held-out data requires scene mode")
+    if len(packet) != NANO_REPLY.size + wire.SIZE:
+        raise ValueError("Invalid observation size")
+    if held_out not in (False, True, "v1", "v2", "v3"):
+        raise ValueError("Unknown visit suite")
+    scene_count = 64
+    if held_out:
+        scene_count = len(
+            {"v2": wire.SPATIAL_HASHES, "v3": wire.CONFIDENCE_HASHES}.get(
+                held_out, wire.HELD_OUT_HASHES
+            )
+        )
+    label, _, _, _, stages, score = nano_response(
+        packet[: NANO_REPLY.size],
+        sequence,
+        expected,
+        scenes=scenes,
+        scene_count=scene_count,
+    )
+    minimum = 0.25 if not scenes or held_out == "v3" else 0.5
+    objects = wire.unpack(packet[NANO_REPLY.size :], minimum=minimum)
+    if objects:
+        if score != objects[0][1] or not any(
+            kind == label and confidence == score for kind, confidence, _ in objects
+        ):
+            raise ValueError("Inconsistent primary detection")
+    elif label != "none" or score > minimum:
+        raise ValueError("Inconsistent empty result")
+    return label, score, stages, objects
 
 
 def identify(frame):
@@ -78,7 +112,9 @@ def response(packet, sequence, expected):
     return LABELS[label], service, cpu, rss
 
 
-def serve(source, sink, detect=None):
+def serve(source, sink, detect=None, wire=None, *, scenes=False):
+    if (scenes and wire is None) or (wire is not None and detect is None):
+        raise ValueError("Invalid worker mode")
     sink.write(READY)
     sink.flush()
     previous = 0
@@ -92,13 +128,15 @@ def serve(source, sink, detect=None):
             raise EOFError("Truncated frame")
         start = time.perf_counter_ns()
         cpu_start = time.process_time_ns()
-        fixture = identify(frame)
+        fixture = wire.identify(frame) if scenes else identify(frame)
         verified = time.perf_counter_ns() - start
         if detect is None:
             label = fixture % 2
+        elif not scenes and fixture not in (2, 3):
+            raise ValueError("Only 720p fixtures are permitted")
+        elif wire is not None:
+            label, score, stages, boxes = detect(frame, localized=True)
         else:
-            if fixture not in (2, 3):
-                raise ValueError("Only 720p fixtures are permitted")
             label, score, stages = detect(frame)
         cpu = time.process_time_ns() - cpu_start
         service = time.perf_counter_ns() - start
@@ -109,6 +147,8 @@ def serve(source, sink, detect=None):
             if detect is None
             else NANO_REPLY.pack(*fields, verified, *stages, score)
         )
+        if wire is not None:
+            sink.write(wire.pack(boxes))
         sink.flush()
 
 

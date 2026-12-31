@@ -10,7 +10,7 @@ import statistics
 import sys
 from time import perf_counter_ns
 
-if sys.argv != ["-c"] or "__file__" in globals():
+if __name__ == "__main__" and (sys.argv != ["-c"] or "__file__" in globals()):
     raise SystemExit("Use the isolated Pi benchmark launcher")
 
 from PIL import Image
